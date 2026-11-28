@@ -6,6 +6,7 @@ Every version has its own section. The section of a version becomes the text of 
 
 ### Fixed
 
+- iPhone UI tests: deleting a row by swiping must not show an error, and the sample data refuses a second delete like the server.
 - iPhone releases revoke the development certificate each upload makes, so the Apple account no longer runs out of certificates and TestFlight uploads keep working.
 
 ## [0.1.17] - 2026-11-28

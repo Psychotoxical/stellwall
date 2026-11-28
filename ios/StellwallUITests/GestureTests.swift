@@ -77,11 +77,18 @@ final class GestureTests: XCTestCase {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0.1)
     }
 
+    /** A delete must not end in "Das hat nicht geklappt" (a second delete of the same row would). */
+    private func noError(_ app: XCUIApplication) {
+        sleep(1)
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Das hat nicht geklappt'")).firstMatch.exists, "the delete showed an error")
+    }
+
     func testALongSwipeLeftDeletesARow() {
         let app = launch()
         drag(app, app.buttons["Milch bearbeiten"], from: 0.8, to: 0.04)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["Milch bearbeiten"])
         waitForExpectations(timeout: 5)
+        noError(app)
     }
 
     func testALongSwipeRightTicksARowOff() {
@@ -100,6 +107,7 @@ final class GestureTests: XCTestCase {
         delete.tap()
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: milk)
         waitForExpectations(timeout: 5)
+        noError(app)
     }
 
     func testAQuickFlickLeavesTheRow() {
