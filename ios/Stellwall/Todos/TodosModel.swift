@@ -45,6 +45,9 @@ enum TodoView: String, CaseIterable {
 /** The web app's to-do wording. */
 enum TodoText {
     static let title = "Was ist zu tun?"
+    static let take = "Übernehmen"
+    static func takeLabel(_ title: String) -> String { "\(title) übernehmen" }
+    static let taken = "Das hat schon jemand übernommen."
     static let page = "To-dos"
     static let new = "Neues To-do"
     static let edit = "To-do bearbeiten"
@@ -98,6 +101,12 @@ protocol TodosAPI {
     func done(_ id: String, date: String) async throws
     func undone(_ id: String, date: String) async throws
     func todoSuggestions(_ q: String) async throws -> [String]
+    /** Takes a to-do nobody has; a 409 means someone else was quicker. */
+    func take(_ id: String) async throws
+}
+
+extension TodosAPI {
+    func take(_ id: String) async throws {}
 }
 
 extension APIClient: TodosAPI {
@@ -108,6 +117,7 @@ extension APIClient: TodosAPI {
     func deleteTodo(_ id: String) async throws { try await send("DELETE", "api/todos/\(id)") }
     func done(_ id: String, date: String) async throws { try await send("POST", "api/todos/\(id)/done", body: try APIClient.encoder.encode(["date": date])) }
     func undone(_ id: String, date: String) async throws { try await send("DELETE", "api/todos/\(id)/done/\(date)") }
+    func take(_ id: String) async throws { try await send("POST", "api/todos/\(id)/take") }
     func todoSuggestions(_ q: String) async throws -> [String] {
         struct N: Decodable { let name: String }
         return try await json([N].self, "GET", "api/todo-suggestions", query: [("q", q)]).map(\.name)
@@ -210,6 +220,21 @@ final class TodosModel {
             list = before
             self.error = TodoText.generic
         }
+    }
+
+    /** Takes a to-do nobody has; if someone else was quicker, it says so. */
+    func take(_ o: Occurrence) async {
+        var note: String?
+        do {
+            try await api.take(o.todoId)
+        } catch let e as APIError where e.status == 409 {
+            note = TodoText.taken
+        } catch {
+            note = TodoText.generic
+        }
+        // The list shows who has it now; the note stays after the reload.
+        await load()
+        error = note
     }
 
     func rule(_ id: String) async -> TodoRule? {
