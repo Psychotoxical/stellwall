@@ -67,7 +67,7 @@ final class GestureTests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    /** Drags a finger sideways along the row of [e], between two shares of the screen width. */
+    /** Drags a finger sideways along the row of [e], between two shares of the screen width; start left of the tick box. */
     private func drag(_ app: XCUIApplication, _ e: XCUIElement, from a: CGFloat, to b: CGFloat, velocity: XCUIGestureVelocity = .slow) {
         let window = app.windows.firstMatch
         let w = window.frame.width
@@ -79,7 +79,7 @@ final class GestureTests: XCTestCase {
 
     func testALongSwipeLeftDeletesARow() {
         let app = launch()
-        drag(app, app.buttons["Milch bearbeiten"], from: 0.92, to: 0.08)
+        drag(app, app.buttons["Milch bearbeiten"], from: 0.8, to: 0.04)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["Milch bearbeiten"])
         waitForExpectations(timeout: 5)
     }
@@ -93,7 +93,7 @@ final class GestureTests: XCTestCase {
     func testAShortSwipeOnlyOpensTheRowAndItsButtonDeletes() {
         let app = launch()
         let milk = app.buttons["Milch bearbeiten"]
-        drag(app, milk, from: 0.9, to: 0.6)
+        drag(app, milk, from: 0.7, to: 0.4)
         let delete = app.buttons["Eintrag löschen"]
         XCTAssertTrue(delete.waitForExistence(timeout: 5))
         XCTAssertTrue(milk.exists, "a short swipe must not delete")
@@ -105,7 +105,7 @@ final class GestureTests: XCTestCase {
     func testAQuickFlickLeavesTheRow() {
         let app = launch()
         let milk = app.buttons["Milch bearbeiten"]
-        drag(app, milk, from: 0.9, to: 0.8, velocity: .fast)
+        drag(app, milk, from: 0.7, to: 0.6, velocity: .fast)
         sleep(1)
         XCTAssertTrue(milk.exists, "a flick must not delete")
         XCTAssertFalse(app.buttons["Eintrag löschen"].exists, "a flick must not open the row")
