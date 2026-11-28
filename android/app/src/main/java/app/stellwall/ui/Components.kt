@@ -35,9 +35,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.stellwall.theme.LocalPalette
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -51,6 +48,32 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Box
 import kotlinx.coroutines.launch
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import kotlinx.coroutines.Job
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlin.math.sign
 
 val RadiusMd = RoundedCornerShape(16.dp)
 val RadiusSm = RoundedCornerShape(12.dp)
@@ -167,10 +190,11 @@ fun RefreshPage(onRefresh: suspend () -> Unit, content: @Composable () -> Unit) 
 }
 
 /**
- * Swipe a row: to the right for [onStart] (tick off), to the left for [onEnd] (delete). The row springs
- * back afterwards; the list shows the change. Talkback gets both as actions.
+ * Swipe a row as iPhone notifications do: a short swipe opens it and shows the action as a button, a tap
+ * on it runs it; only a long swipe across most of the row runs it at once. Past the button the row brakes,
+ * and where a long swipe counts it gives a tick. A quick flick does nothing. Talkback gets both as actions.
+ * To the right is [onStart] (tick off), to the left [onEnd] (delete).
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SwipeRow(
     onStart: (() -> Unit)?, startLabel: String, onEnd: (() -> Unit)? = null, endLabel: String = "",
@@ -178,31 +202,91 @@ fun SwipeRow(
 ) {
     val p = LocalPalette.current
     val haptic = LocalHapticFeedback.current
-    val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
-        when (v) {
-            SwipeToDismissBoxValue.StartToEnd -> onStart?.let { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() }
-            SwipeToDismissBoxValue.EndToStart -> onEnd?.let { haptic.performHapticFeedback(HapticFeedbackType.LongPress); it() }
-            SwipeToDismissBoxValue.Settled -> Unit
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val reach = with(density) { SwipeReach.toPx() }
+    var width by remember { mutableIntStateOf(0) }
+    var shown by remember { mutableFloatStateOf(0f) }
+    var raw by remember { mutableFloatStateOf(0f) }
+    var armed by remember { mutableStateOf(false) }
+    var opened by remember { mutableIntStateOf(0) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    fun slide(to: Float) {
+        settling?.cancel()
+        settling = scope.launch { animate(shown, to, animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) { v, _ -> shown = v } }
+    }
+    fun run(action: () -> Unit) { opened = 0; slide(0f); action() }
+    val drag = rememberDraggableState { d ->
+        var r = raw + d
+        if (onStart == null) r = min(r, 0f)
+        if (onEnd == null) r = max(r, 0f)
+        raw = r
+        val nowArmed = width > 0 && abs(r) >= width * SwipeFull
+        if (nowArmed != armed) {
+            armed = nowArmed
+            if (nowArmed) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         }
-        false
-    })
-    SwipeToDismissBox(
-        state = state,
-        enableDismissFromStartToEnd = onStart != null,
-        enableDismissFromEndToStart = onEnd != null,
-        modifier = Modifier.semantics {
+        // Past the button the row brakes; where a long swipe counts it lets go and follows the finger.
+        shown = if (armed || abs(r) <= reach) r else sign(r) * (reach + (abs(r) - reach) * SwipeBrake)
+    }
+    Box(
+        Modifier.fillMaxWidth().onSizeChanged { width = it.width }.clipToBounds().semantics {
             customActions = listOfNotNull(
                 onStart?.let { CustomAccessibilityAction(startLabel) { it(); true } },
                 onEnd?.let { CustomAccessibilityAction(endLabel) { it(); true } },
             )
         },
-        backgroundContent = {
-            val toStart = state.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+    ) {
+        if (shown != 0f) {
+            val toStart = shown > 0
             val danger = !toStart
-            Box(
-                Modifier.fillMaxSize().background(if (danger) p.changeSoft else p.field).padding(horizontal = 22.dp),
-                contentAlignment = if (toStart) Alignment.CenterStart else Alignment.CenterEnd,
-            ) { Text(if (toStart) "✓" else "✕", style = MaterialTheme.typography.titleLarge, color = if (danger) p.changeInk else p.primary) }
-        },
-    ) { content() }
+            val action = if (toStart) onStart else onEnd
+            Box(Modifier.matchParentSize().background(if (danger) p.changeSoft else p.field)) {
+                Box(
+                    Modifier.align(if (toStart) Alignment.CenterStart else Alignment.CenterEnd).fillMaxHeight()
+                        .width(with(density) { abs(shown).toDp() })
+                        .then(
+                            if (opened != 0 && action != null) Modifier.testTag("swipe-action")
+                                .semantics { contentDescription = if (toStart) startLabel else endLabel }
+                                .clickable { run(action) }
+                            else Modifier,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (toStart) "✓" else "✕", style = MaterialTheme.typography.titleLarge,
+                        color = if (danger) p.changeInk else p.primary, modifier = Modifier.scale(if (armed) 1.3f else 1f),
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier.offset { IntOffset(shown.roundToInt(), 0) }.draggable(
+                drag, Orientation.Horizontal,
+                onDragStarted = { settling?.cancel(); raw = shown; opened = 0 },
+                onDragStopped = {
+                    val action = if (raw > 0) onStart else onEnd
+                    when {
+                        armed && action != null -> { armed = false; run(action) }
+                        abs(shown) >= reach * SwipeOpen -> { opened = sign(shown).toInt(); slide(sign(shown) * reach) }
+                        else -> slide(0f)
+                    }
+                    armed = false
+                },
+            ),
+        ) {
+            content()
+            // An open row closes on a tap instead of opening the item.
+            if (opened != 0) Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { opened = 0; slide(0f) } })
+        }
+    }
 }
+
+/** How far a short swipe opens a row: the width of its button. */
+private val SwipeReach = 88.dp
+/** Share of the row a long swipe must cross to run the action at once. */
+private const val SwipeFull = 0.7f
+/** How much of the finger's way the row follows past the button. */
+private const val SwipeBrake = 0.4f
+/** Share of the button a short swipe must show to stay open. */
+private const val SwipeOpen = 0.6f

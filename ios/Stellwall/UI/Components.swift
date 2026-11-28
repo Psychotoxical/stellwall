@@ -272,22 +272,59 @@ struct SwipeAction {
     let action: () -> Void
 }
 
+/** Where a swiped row goes when the finger lets go. */
+enum SwipeEnd: Equatable { case run, open, close }
+
+/** The numbers behind a row swipe, as iPhone notifications behave. */
+enum SwipeMath {
+    /** How far a short swipe opens a row: the width of its button. */
+    static let reach: CGFloat = 88
+    /** Share of the row a long swipe must cross to run the action at once. */
+    static let full: CGFloat = 0.7
+    /** How much of the finger's way the row follows past the button. */
+    static let brake: CGFloat = 0.4
+    /** Share of the button a short swipe must show to stay open. */
+    static let openShare: CGFloat = 0.6
+
+    static func armed(_ raw: CGFloat, width: CGFloat) -> Bool { width > 0 && abs(raw) >= width * full }
+
+    /** Where the row sits for a finger moved [raw] sideways: braked past the button, free where it counts. */
+    static func shown(_ raw: CGFloat, width: CGFloat) -> CGFloat {
+        if armed(raw, width: width) || abs(raw) <= reach { return raw }
+        return (raw > 0 ? 1 : -1) * (reach + (abs(raw) - reach) * brake)
+    }
+
+    static func end(_ raw: CGFloat, width: CGFloat) -> SwipeEnd {
+        if armed(raw, width: width) { return .run }
+        return abs(shown(raw, width: width)) >= reach * openShare ? .open : .close
+    }
+}
+
 /**
- * Swipe a row as in iOS lists: to the right for the leading action (tick off), to the left for the
- * trailing one (delete). It only takes over when the finger moves clearly sideways, so scrolling stays.
- * Swiped past the threshold, the action runs; the row springs back either way.
+ * Swipe a row as iPhone notifications do: to the right for the leading action (tick off), to the left
+ * for the trailing one (delete). A short swipe opens the row and shows the action as a button; only a
+ * long swipe across most of the row runs it at once, with a tick where it counts. A quick flick does
+ * nothing. It only takes over when the finger moves clearly sideways, so scrolling stays.
  */
 struct SwipeRow: ViewModifier {
     let leading: SwipeAction?
     let trailing: SwipeAction?
     @State private var offset: CGFloat = 0
+    @State private var start: CGFloat = 0
+    @State private var raw: CGFloat = 0
+    @State private var width: CGFloat = 0
     @State private var sideways: Bool?
+    @State private var armed = false
+    @State private var opened = false
     @Environment(\.palette) private var p
-    private let reach: CGFloat = 90
 
     func body(content: Content) -> some View {
         content
             .background(p.surface.color)
+            .overlay {
+                // An open row closes on a tap instead of opening the item.
+                if opened { Color.clear.contentShape(Rectangle()).onTapGesture { close() } }
+            }
             .offset(x: offset)
             .background {
                 HStack(spacing: 0) {
@@ -297,25 +334,36 @@ struct SwipeRow: ViewModifier {
                 }
             }
             .clipped()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 16)
                     .onChanged { v in
-                        if sideways == nil { sideways = abs(v.translation.width) > abs(v.translation.height) * 1.6 }
+                        if sideways == nil {
+                            sideways = abs(v.translation.width) > abs(v.translation.height) * 1.6
+                            start = offset
+                        }
                         guard sideways == true else { return }
-                        let dx = v.translation.width
-                        if dx > 0, leading == nil { return }
-                        if dx < 0, trailing == nil { return }
-                        // Past the threshold the row slows down, so the finger feels where it counts.
-                        offset = abs(dx) <= reach ? dx : (dx > 0 ? 1 : -1) * (reach + (abs(dx) - reach) * 0.3)
+                        var r = start + v.translation.width
+                        if leading == nil { r = min(r, 0) }
+                        if trailing == nil { r = max(r, 0) }
+                        raw = r
+                        let now = SwipeMath.armed(r, width: width)
+                        if now != armed {
+                            armed = now
+                            if now { Haptic.tap() }
+                        }
+                        offset = SwipeMath.shown(r, width: width)
                     }
                     .onEnded { _ in
-                        let run = sideways == true && abs(offset) >= reach
-                        let picked = offset > 0 ? leading : trailing
-                        sideways = nil
-                        withAnimation(.spring(duration: 0.25)) { offset = 0 }
-                        if run, let picked {
-                            if picked.danger { Haptic.removed() } else { Haptic.tap() }
-                            picked.action()
+                        defer { sideways = nil; armed = false }
+                        guard sideways == true else { return }
+                        let picked = raw > 0 ? leading : trailing
+                        switch SwipeMath.end(raw, width: width) {
+                        case .run: if let picked { run(picked) } else { close() }
+                        case .open:
+                            opened = true
+                            withAnimation(.spring(duration: 0.25)) { offset = (raw > 0 ? 1 : -1) * SwipeMath.reach }
+                        case .close: close()
                         }
                     }
             )
@@ -325,16 +373,33 @@ struct SwipeRow: ViewModifier {
             }
     }
 
+    private func close() {
+        opened = false
+        withAnimation(.spring(duration: 0.25)) { offset = 0 }
+    }
+
+    private func run(_ a: SwipeAction) {
+        close()
+        if a.danger { Haptic.removed() } else { Haptic.tap() }
+        a.action()
+    }
+
     private func badge(_ a: SwipeAction, alignment: Alignment) -> some View {
-        let full = abs(offset) >= reach
-        return ZStack(alignment: alignment) {
+        ZStack(alignment: alignment) {
             (a.danger ? p.changeSoft : p.field).color
-            Image(systemName: a.symbol).font(.system(size: 20, weight: .semibold))
-                .foregroundStyle((a.danger ? p.changeInk : p.primary).color)
-                .scaleEffect(full ? 1.15 : 0.9)
-                .padding(.horizontal, 22)
+            Button { run(a) } label: {
+                Image(systemName: a.symbol).font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle((a.danger ? p.changeInk : p.primary).color)
+                    .scaleEffect(armed ? 1.25 : 1)
+                    .frame(width: max(abs(offset), 1))
+                    .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!opened)
+            .accessibilityLabel(a.label)
         }
-        .animation(.spring(duration: 0.2), value: full)
+        .animation(.spring(duration: 0.2), value: armed)
     }
 }
 

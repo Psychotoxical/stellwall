@@ -67,16 +67,47 @@ final class GestureTests: XCTestCase {
         waitForExpectations(timeout: 5)
     }
 
-    func testARowSwipedLeftIsDeleted() {
+    /** Drags a finger sideways along the row of [e], between two shares of the screen width. */
+    private func drag(_ app: XCUIApplication, _ e: XCUIElement, from a: CGFloat, to b: CGFloat, velocity: XCUIGestureVelocity = .slow) {
+        let window = app.windows.firstMatch
+        let w = window.frame.width
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: w * a, dy: e.frame.midY))
+        let end = origin.withOffset(CGVector(dx: w * b, dy: e.frame.midY))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0.1)
+    }
+
+    func testALongSwipeLeftDeletesARow() {
         let app = launch()
-        app.buttons["Milch bearbeiten"].swipeLeft(velocity: .fast)
+        drag(app, app.buttons["Milch bearbeiten"], from: 0.92, to: 0.08)
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: app.buttons["Milch bearbeiten"])
         waitForExpectations(timeout: 5)
     }
 
-    func testARowSwipedRightIsTickedOff() {
+    func testALongSwipeRightTicksARowOff() {
         let app = launch()
-        app.buttons["Bananen bearbeiten"].swipeRight(velocity: .fast)
+        drag(app, app.buttons["Bananen bearbeiten"], from: 0.08, to: 0.92)
         XCTAssertTrue(app.buttons["Bananen wieder offen"].waitForExistence(timeout: 5))
+    }
+
+    func testAShortSwipeOnlyOpensTheRowAndItsButtonDeletes() {
+        let app = launch()
+        let milk = app.buttons["Milch bearbeiten"]
+        drag(app, milk, from: 0.9, to: 0.6)
+        let delete = app.buttons["Eintrag löschen"]
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        XCTAssertTrue(milk.exists, "a short swipe must not delete")
+        delete.tap()
+        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: milk)
+        waitForExpectations(timeout: 5)
+    }
+
+    func testAQuickFlickLeavesTheRow() {
+        let app = launch()
+        let milk = app.buttons["Milch bearbeiten"]
+        drag(app, milk, from: 0.9, to: 0.8, velocity: .fast)
+        sleep(1)
+        XCTAssertTrue(milk.exists, "a flick must not delete")
+        XCTAssertFalse(app.buttons["Eintrag löschen"].exists, "a flick must not open the row")
     }
 }
