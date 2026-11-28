@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "title": "Fenster putzen",
+    "visibility": {
+      "everyone": true,
+      "memberIds": []
+    },
+    "createdBy": "00000000-0000-4000-8000-000000000002",
+    "assignees": [
+      "00000000-0000-4000-8000-000000000003"
+    ],
+    "startDate": null,
+    "time": null,
+    "recurrence": {
+      "kind": "none"
+    },
+    "until": null,
+    "needsConfirm": false,
+    "reminders": []
+  }
+}

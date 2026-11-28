@@ -365,3 +365,39 @@ export const documentMembers = pgTable(
   },
   (t) => [primaryKey({ columns: [t.documentId, t.memberId] })],
 );
+
+/** A to-do challenge: whoever ticks off the most to-dos in its month wins the prize. */
+export const challenges = pgTable("challenges", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  prize: text("prize").notNull(),
+  code: text("code"),
+  link: text("link"),
+  /** The month being counted (YYYY-MM); it moves on while a month ends without points. */
+  month: text("month").notNull(),
+  createdBy: uuid("created_by")
+    .notNull()
+    .references(() => members.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  /** Set when the month ended with points: everyone with the most. */
+  winners: uuid("winners").array(),
+});
+
+export const challengePlayers = pgTable(
+  "challenge_players",
+  {
+    challengeId: uuid("challenge_id").notNull().references(() => challenges.id, { onDelete: "cascade" }),
+    memberId: uuid("member_id").notNull().references(() => members.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.challengeId, t.memberId] })],
+);
+
+/** A winner who has used the prize; the card on the start page goes then. */
+export const challengeRedeemed = pgTable(
+  "challenge_redeemed",
+  {
+    challengeId: uuid("challenge_id").notNull().references(() => challenges.id, { onDelete: "cascade" }),
+    memberId: uuid("member_id").notNull().references(() => members.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.challengeId, t.memberId] })],
+);

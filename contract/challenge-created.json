@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "prize": "Amazon-Gutschein 15 €",
+    "month": "2026-12",
+    "code": "ABCD-1234",
+    "link": "https://www.amazon.de/gc/redeem"
+  }
+}

@@ -14,6 +14,7 @@ import { createHub, liveRoutes } from "./live/hub.ts";
 import { itemRoutes } from "./shopping/items.ts";
 import { boardRoutes } from "./board/routes.ts";
 import { todoRoutes } from "./todos/routes.ts";
+import { challengeRoutes } from "./challenge/routes.ts";
 import { eventRoutes } from "./calendar/events.ts";
 import { birthdayRoutes } from "./calendar/birthdays.ts";
 import { importRoutes } from "./calendar/import.ts";
@@ -115,6 +116,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await itemRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
   await boardRoutes(app, { db: deps.db, now });
   await todoRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
+  await challengeRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone });
   await eventRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
   await birthdayRoutes(app, { db: deps.db, now, notify });
   await importRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
