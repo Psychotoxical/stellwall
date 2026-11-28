@@ -143,9 +143,9 @@ class ShoppingScreenTest {
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Bananen")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText(ShopText.MANAGE).performClick()
         compose.onNodeWithText(ShopText.ORDER).performClick()
-        compose.onNodeWithContentDescription(ShopText.moveUp("Getränke")).performScrollTo().performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("src/test/screenshots/shopping-order.png")
+        compose.onNodeWithContentDescription(ShopText.moveUp("Getränke")).performScrollTo().performClick()
         compose.onNodeWithText(ShopText.SAVE).performClick()
         compose.waitUntil(5_000) { api.orders.isNotEmpty() }
         val sent = api.orders.last()
