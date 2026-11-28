@@ -75,18 +75,23 @@ fun StartScreen(
     mine: TodayModel? = null,
     onMore: (() -> Unit)? = null,
     banner: @Composable () -> Unit = {},
+    challenge: ChallengeModel? = null,
     onOpen: (Target) -> Unit,
 ) {
     val rows by model.rows.collectAsStateWithLifecycle()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     LaunchedEffect(model) { model.load() }
     LaunchedEffect(model, live) { live.collect { model.onLive(it) } }
+    if (challenge != null) {
+        LaunchedEffect(challenge) { challenge.load() }
+        LaunchedEffect(challenge, live) { live.collect { challenge.onLive(it) } }
+    }
     if (mine != null) {
         LaunchedEffect(mine) { mine.load() }
         LaunchedEffect(mine, live) { live.collect { mine.onLive(it) } }
     }
     val p = LocalPalette.current
-    RefreshPage({ model.load() }) {
+    RefreshPage({ model.load(); challenge?.load() }) {
         Column(Modifier.fillMaxSize().background(p.ground).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { Wordmark(size = 22) }
@@ -101,6 +106,7 @@ fun StartScreen(
         }
         Column(Modifier.padding(top = 14.dp)) { PageHead(title = StartText.hello(member.displayName, hour), sub = StartText.today(today)) }
         banner()
+        if (challenge != null) ChallengeBox(challenge, member.id)
         Box(Modifier.padding(top = 10.dp)) { Board(rows.orEmpty(), onOpen, onSeen = { r -> scope.launch { model.seen(r) } }, onSeenAll = { scope.launch { model.seenEverything() } }) }
         if (mine != null) MyToday(mine, today, onOpen)
         SectionHead(StartText.AREAS)

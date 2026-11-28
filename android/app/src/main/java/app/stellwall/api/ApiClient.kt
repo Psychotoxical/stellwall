@@ -118,10 +118,12 @@ interface TodosApi {
     suspend fun done(id: String, date: String)
     suspend fun undone(id: String, date: String)
     suspend fun todoSuggestions(q: String): List<String>
+    /** Takes a to-do nobody has; a 409 means someone else was quicker. */
+    suspend fun take(id: String) {}
 }
 
 /** Talks to one Stellwall server; the session lives in [store]. */
-class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, ShoppingApi, CalendarApi, MealsApi, TodosApi, AccountApi, DocumentsApi {
+class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, ShoppingApi, CalendarApi, MealsApi, TodosApi, AccountApi, DocumentsApi, ChallengeApi {
     private val jar = SessionCookieJar(store)
     private val http = OkHttpClient.Builder()
         .cookieJar(jar)
@@ -321,6 +323,16 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
         send("GET", url("api/todos", *listOfNotNull("view" to view, if (mine) "mine" to "1" else null).toTypedArray()), null).decode(ListSerializer(Occurrence.serializer()))
 
     override suspend fun todo(id: String) = call("GET", "api/todos/${seg(id)}").decode(TodoRule.serializer())
+
+    override suspend fun take(id: String) {
+        call("POST", "api/todos/${seg(id)}/take")
+    }
+
+    override suspend fun challenge() = call("GET", "api/challenge").decode(ChallengeState.serializer())
+
+    override suspend fun redeemed(id: String) {
+        call("POST", "api/challenge/${seg(id)}/redeemed")
+    }
 
     /** Nulls are sent: an empty date or time is a change too. */
     private fun todoJson(body: TodoBody): String {
