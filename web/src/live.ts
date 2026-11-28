@@ -34,6 +34,7 @@ export function useLive(enabled: boolean) {
         else if (msg.type === "documents") void qc.invalidateQueries({ queryKey: ["documents"] });
         else if (msg.type === "todos") {
           void qc.invalidateQueries({ queryKey: ["todos"] });
+          void qc.invalidateQueries({ queryKey: ["challenge"] });
           void qc.invalidateQueries({ queryKey: ["board"] });
         }
       };
