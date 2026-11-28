@@ -127,5 +127,25 @@ class CheckChangelogTests(unittest.TestCase):
         self.assertEqual(check_changelog.unreleased_entries("# Changelog\n"), set())
 
 
+asc_certs = _load("asc_certs")
+
+
+class DevelopmentCertificates(unittest.TestCase):
+    CERTS = [
+        {"id": "dev-old", "attributes": {"certificateType": "DEVELOPMENT"}},
+        {"id": "dev-ios", "attributes": {"certificateType": "IOS_DEVELOPMENT"}},
+        {"id": "dist", "attributes": {"certificateType": "DISTRIBUTION"}},
+        {"id": "mac", "attributes": {"certificateType": "DEVELOPER_ID_APPLICATION"}},
+        {"id": "odd"},
+    ]
+
+    def test_only_development_certificates_count(self):
+        self.assertEqual(asc_certs.development_ids(self.CERTS), ["dev-old", "dev-ios"])
+
+    def test_only_certificates_that_appeared_are_revoked(self):
+        self.assertEqual(asc_certs.new_ones({"dev-old"}, ["dev-old", "dev-new"]), ["dev-new"])
+        self.assertEqual(asc_certs.new_ones({"dev-old"}, ["dev-old"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()

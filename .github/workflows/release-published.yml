@@ -97,7 +97,9 @@ jobs:
         with:
           ref: ${{ github.event.release.tag_name || github.ref }}
       # Signed through the App Store Connect key (Xcode makes certificate and profile itself),
-      # then uploaded to TestFlight. Without the secrets this job only warns.
+      # then uploaded to TestFlight. Without the secrets this job only warns. Xcode makes a new
+      # development certificate on every fresh runner and the account allows only a few, so the
+      # job revokes at the end the ones that appeared during the run, and only those.
       - name: Build and upload
         env:
           API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
@@ -113,9 +115,24 @@ jobs:
             echo "::warning::Apple secrets are missing; no iPhone build this time"
             exit 0
           fi
-          # The key files go away however the step ends.
-          trap 'rm -f "$RUNNER_TEMP/AuthKey.p8" ios/Stellwall/GoogleService-Info.plist' EXIT
+          # This run's development certificates and the key files go away however the step ends.
+          CERTS=(env API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/asc/bin/python" "$GITHUB_WORKSPACE/.github/release/asc_certs.py")
+          cleanup() {
+            if [ -f "$RUNNER_TEMP/dev-certs-before.txt" ]; then
+              "${CERTS[@]}" revoke-new "$RUNNER_TEMP/dev-certs-before.txt" || echo "::warning::This run's development certificate could not be revoked"
+            fi
+            rm -f "$RUNNER_TEMP/AuthKey.p8" "$GITHUB_WORKSPACE/ios/Stellwall/GoogleService-Info.plist"
+          }
+          trap cleanup EXIT
           printf '%s' "$API_KEY_B64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" install --quiet "pyjwt[crypto]"
+          if "${CERTS[@]}" list > "$RUNNER_TEMP/dev-certs.txt"; then
+            mv "$RUNNER_TEMP/dev-certs.txt" "$RUNNER_TEMP/dev-certs-before.txt"
+            echo "development certificates before the build: $(grep -c . "$RUNNER_TEMP/dev-certs-before.txt" || true)"
+          else
+            echo "::warning::Could not list the development certificates; none will be revoked"
+          fi
           if [ -n "$GOOGLE_SERVICE_INFO_B64" ]; then
             printf '%s' "$GOOGLE_SERVICE_INFO_B64" | base64 -d > ios/Stellwall/GoogleService-Info.plist
           else
