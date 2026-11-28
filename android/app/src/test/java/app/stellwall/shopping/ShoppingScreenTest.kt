@@ -21,8 +21,11 @@ import app.stellwall.theme.StellwallTheme
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
 import org.junit.Rule
@@ -97,14 +100,35 @@ class ShoppingScreenTest {
         compose.onRoot().captureRoboImage("src/test/screenshots/shopping-amount.png")
     }
 
-    @Test fun `a row swiped right is ticked off, swiped left deleted`() {
+    @Test fun `a long swipe right ticks a row off, a long swipe left deletes it`() {
         val api = SampleShopping()
         compose.setContent { StellwallTheme(world = "salbei", dark = false) { ShoppingScreen(ShoppingModel(api, api.me)) } }
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Bananen")).fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Bananen").performTouchInput { swipeRight() }
+        compose.onNodeWithText("Bananen").performTouchInput { swipe(centerLeft, centerLeft + Offset(2000f, 0f), 600) }
         compose.waitUntil(5_000) { api.items.first { it.name == "Bananen" }.checkedAt != null }
-        compose.onNodeWithText("Milch").performTouchInput { swipeLeft() }
+        compose.onNodeWithText("Milch").performTouchInput { swipe(centerRight, centerRight - Offset(2000f, 0f), 600) }
         compose.waitUntil(5_000) { api.deleted.isNotEmpty() }
+    }
+
+    @Test fun `a short swipe only opens the row, and its button then deletes`() {
+        val api = SampleShopping()
+        compose.setContent { StellwallTheme(world = "salbei", dark = false) { ShoppingScreen(ShoppingModel(api, api.me)) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Milch")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Milch").performTouchInput { swipe(centerRight, centerRight - Offset(110.dp.toPx(), 0f), 400) }
+        compose.waitForIdle()
+        assert(api.deleted.isEmpty()) { "a short swipe must not delete" }
+        compose.onNode(hasTestTag("swipe-action") and hasContentDescription(ShopText.DELETE_ITEM)).performClick()
+        compose.waitUntil(5_000) { api.deleted.isNotEmpty() }
+    }
+
+    @Test fun `a quick flick does nothing`() {
+        val api = SampleShopping()
+        compose.setContent { StellwallTheme(world = "salbei", dark = false) { ShoppingScreen(ShoppingModel(api, api.me)) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Milch")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Milch").performTouchInput { swipe(centerRight, centerRight - Offset(40.dp.toPx(), 0f), 30) }
+        compose.waitForIdle()
+        assert(api.deleted.isEmpty()) { "a flick must not delete" }
+        assert(compose.onAllNodes(hasTestTag("swipe-action")).fetchSemanticsNodes().isEmpty()) { "a flick must not open the row" }
     }
 
     @Test fun `start shows the board and the areas`() {
