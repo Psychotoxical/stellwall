@@ -172,9 +172,10 @@ private struct WonCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(w.prize).font(Fonts.title(24, style: .title2))
             if let code = w.code {
-                WrapLayout(spacing: 10) {
+                HStack(spacing: 10) {
                     Text(code).font(.system(size: 20, weight: .bold, design: .monospaced)).foregroundStyle(p.ink.color)
                         .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .background(p.surface.color, in: RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("\(ChallengeText.code) \(code)")
