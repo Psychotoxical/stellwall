@@ -90,6 +90,20 @@ h2 { font-family: var(--font-board); font-weight: 800; font-size: 21px; margin: 
 .avatar { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: var(--chip-ink); text-decoration: none; }
 
 /* Board */
+.challenge { background: var(--change); color: var(--change-ink); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 18px; display: flex; flex-direction: column; gap: 6px; }
+.challenge h2 { font-size: 21px; margin: 0; }
+.challenge p { margin: 0; }
+.challenge .prize { font-family: var(--font-board); font-weight: 800; font-size: 24px; line-height: 1.15; }
+.challenge .small { font-size: 14px; }
+.challenge .standings { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; }
+.challenge .standings li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid color-mix(in oklch, var(--change-ink) 18%, transparent); }
+.challenge .standings li:first-child { border-top: 0; }
+.challenge .standings li.me span { font-weight: 800; }
+.challenge .code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.challenge code { font-size: 20px; font-weight: 700; letter-spacing: .04em; background: var(--surface); color: var(--ink); padding: 6px 12px; border-radius: var(--radius-sm); user-select: all; overflow-wrap: anywhere; }
+.challenge .btn-ghost { background: var(--surface); color: var(--ink); }
+.challenge-last { color: var(--ink-soft); margin: 0 0 18px; }
+.take { min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1.5px solid var(--primary); background: none; color: var(--primary); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
 .board { background: var(--board); color: var(--board-ink); border-radius: var(--radius-md); padding: 14px 16px; }
 .board-head { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px; border-bottom: 1px solid var(--board-rule); }
 .board-head h2 { font-size: 19px; }
@@ -383,6 +397,8 @@ input[type="file"] { font-size: 16px; padding: 10px; border: 1.5px dashed var(--
 .seg label:has(input:focus-visible) { outline: 2px solid var(--primary); }
 
 .btn { border: 0; border-radius: var(--radius-sm); min-height: 48px; padding: 0 18px; font-weight: 700; }
+/* A link that looks like a button: centred and not underlined, like the real ones. */
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .btn-primary { background: var(--primary); color: var(--primary-ink); }
 .btn-ghost { background: transparent; border: 1.5px solid var(--rule); }
 .btn-danger { background: transparent; color: var(--danger); border: 1.5px solid currentColor; }

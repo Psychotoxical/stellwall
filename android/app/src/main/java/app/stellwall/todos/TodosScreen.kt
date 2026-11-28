@@ -100,7 +100,7 @@ fun TodosScreen(model: TodosModel, live: Flow<LiveEvent> = emptyFlow()) {
         s.error?.let { Notice(it, Modifier.padding(bottom = 10.dp)) }
         val list = s.list
         if (list != null && list.isEmpty()) BoxCard { Text(s.view.empty, color = p.inkSoft, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(14.dp)) }
-        if (!list.isNullOrEmpty()) TodoList(list, s.members, onToggle = { scope.launch { model.toggle(it) } }, onOpen = { o -> scope.launch { model.rule(o.todoId)?.let { form = true to it } } })
+        if (!list.isNullOrEmpty()) TodoList(list, s.members, onToggle = { scope.launch { model.toggle(it) } }, onOpen = { o -> scope.launch { model.rule(o.todoId)?.let { form = true to it } } }, onTake = { o -> scope.launch { model.take(o) } })
     }
     }
     form?.let { (_, rule) -> TodoSheet(model, rule, s.members) { form = null } }
@@ -119,7 +119,7 @@ private fun Seg(text: String, on: Boolean, onClick: () -> Unit) {
 
 /** To-dos as rows: what, when, for whom; a box to tick for those that are confirmed or have no date. */
 @Composable
-fun TodoList(list: List<Occurrence>, members: List<Member>, onToggle: (Occurrence) -> Unit, onOpen: (Occurrence) -> Unit) {
+fun TodoList(list: List<Occurrence>, members: List<Member>, onToggle: (Occurrence) -> Unit, onOpen: (Occurrence) -> Unit, onTake: ((Occurrence) -> Unit)? = null) {
     val p = LocalPalette.current
     BoxCard {
         list.forEachIndexed { n, o ->
@@ -135,8 +135,17 @@ fun TodoList(list: List<Occurrence>, members: List<Member>, onToggle: (Occurrenc
                         o.done?.let { d -> TodoText.doneBy(members.firstOrNull { it.id == d.by }?.displayName ?: "?") },
                     )
                     if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = if (o.overdue) p.ink else p.inkSoft)
+                    // Below the title, so a long title keeps its words whole on small phones.
+                    if (onTake != null && !done && o.assignees.isEmpty()) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { onTake(o) },
+                            modifier = Modifier.padding(top = 6.dp).heightIn(min = 40.dp).semantics { contentDescription = TodoText.takeLabel(o.title) },
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, p.primary),
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp),
+                        ) { Text(TodoText.TAKE, style = MaterialTheme.typography.labelLarge, color = p.primary) }
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                     for (id in o.assignees) members.firstOrNull { it.id == id }?.let { PersonChip(it.displayName, it.color) }
                 }
                 if (o.needsConfirm || o.date == null) {

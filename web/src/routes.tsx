@@ -22,6 +22,7 @@ import { RecipeView } from "./pages/Recipe.tsx";
 import { Recipes } from "./pages/Recipes.tsx";
 import { Pantry } from "./pages/Pantry.tsx";
 import { MealieSettings } from "./pages/MealieSettings.tsx";
+import { ChallengeSettings } from "./pages/Challenge.tsx";
 import { Notifications } from "./pages/Notifications.tsx";
 import { useLive } from "./live.ts";
 
@@ -80,6 +81,7 @@ export const routes: RouteObject[] = [
       { path: "/essen/grundvorrat", element: <Pantry /> },
       { path: "/benachrichtigungen", element: <Notifications /> },
       { path: "/mealie", element: <AdminOnly><MealieSettings /></AdminOnly> },
+      { path: "/challenge", element: <AdminOnly><ChallengeSettings /></AdminOnly> },
       { path: "/mehr", element: <More /> },
       { path: "/konto", element: <Account /> },
       { path: "/mitglieder", element: <AdminOnly><Members /></AdminOnly> },

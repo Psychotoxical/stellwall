@@ -296,6 +296,21 @@ export async function todoRoutes(app: FastifyInstance, opts: { db: Db; now: () =
     return { by: d!.doneBy, at: d!.doneAt.toISOString() };
   });
 
+  app.post("/api/todos/:id/take", { preHandler: requireMember }, async (req, reply) => {
+    const p = idParam.safeParse(req.params);
+    if (!p.success) return reply.code(404).send({ error: "not_found" });
+    const me = req.member!.id;
+    const t = await findVisible(p.data.id, me);
+    if (!t) return reply.code(404).send({ error: "not_found" });
+    // Only a to-do nobody has; of two taps at once the first keeps it.
+    await db.execute(sql`insert into ${todoAssignees} (todo_id, member_id, assigned_by, assigned_at)
+      select ${t.id}, ${me}, ${me}, ${now()} where not exists (select 1 from ${todoAssignees} where todo_id = ${t.id})`);
+    const holders = (await db.select({ id: todoAssignees.memberId }).from(todoAssignees).where(eq(todoAssignees.todoId, t.id))).map((r) => r.id);
+    if (holders.length !== 1 || holders[0] !== me) return reply.code(409).send({ error: "taken" });
+    notify.todo(t.id);
+    return ruleDto(t);
+  });
+
   app.delete("/api/todos/:id/done/:date", { preHandler: requireMember }, async (req, reply) => {
     const p = z.object({ id: z.uuid(), date: dateSchema }).safeParse(req.params);
     if (!p.success) return reply.code(404).send({ error: "not_found" });

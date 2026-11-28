@@ -23,6 +23,7 @@ struct AppShell: View {
     @State private var todos: TodosModel
     @State private var docs: DocumentsModel
     @State private var mine: TodayModel
+    @State private var challenge: ChallengeModel
     @Environment(\.scenePhase) private var phase
     @Environment(\.palette) private var p
 
@@ -41,6 +42,7 @@ struct AppShell: View {
         _todos = State(initialValue: TodosModel(api: api, me: me))
         _docs = State(initialValue: DocumentsModel(api: api, me: me))
         _mine = State(initialValue: TodayModel(todos: api, calendar: api, meals: api))
+        _challenge = State(initialValue: ChallengeModel(api: api))
     }
 
     func go(_ t: Target) {
@@ -73,6 +75,7 @@ struct AppShell: View {
                 await calendar.onLive(e)
                 await meals.onLive(e)
                 await todos.onLive(e)
+                await challenge.onLive(e)
                 await docs.onLive(e)
                 await mine.onLive(e)
             }
@@ -105,7 +108,7 @@ struct AppShell: View {
         } else {
             switch t {
             case .start:
-                StartView(member: me, model: start, onMore: { more = true }, banner: { EmptyView() }, mine: { TodayView(model: mine) { go($0) } }) { go($0) }
+                StartView(member: me, model: start, onMore: { more = true }, banner: { ChallengeBox(model: challenge, meId: me.id) }, mine: { TodayView(model: mine) { go($0) } }) { go($0) }
             case .einkauf:
                 ShoppingView(model: shopping, listId: listId)
             case .kalender:

@@ -25,9 +25,9 @@ struct TodosView: View {
                 if let e = model.error { Notice(e) }
                 if let list = model.list {
                     if list.isEmpty { BoxCard { Text(model.view.empty).font(.swBody).foregroundStyle(p.inkSoft.color).padding(16) } }
-                    TodoList(list: list, members: model.members, onToggle: { o in Task { await model.toggle(o) } }) { o in
+                    TodoList(list: list, members: model.members, onToggle: { o in Task { await model.toggle(o) } }, onOpen: { o in
                         Task { if let r = await model.rule(o.todoId) { form = TodoFormItem(rule: r) } }
-                    }
+                    }, onTake: { o in Task { await model.take(o) } })
                 }
             }
             .padding(16)
@@ -46,6 +46,7 @@ struct TodoList: View {
     let members: [Member]
     let onToggle: (Occurrence) -> Void
     let onOpen: (Occurrence) -> Void
+    var onTake: ((Occurrence) -> Void)? = nil
     @Environment(\.palette) private var p
 
     var body: some View {
@@ -53,6 +54,7 @@ struct TodoList: View {
             ForEach(Array(list.enumerated()), id: \.element.id) { i, o in
                 if i > 0 { RowDivider() }
                 HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
                     Button { onOpen(o) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(o.title).font(.swLabel).strikethrough(o.done != nil).foregroundStyle((o.done != nil ? p.inkSoft : p.ink).color)
@@ -65,6 +67,17 @@ struct TodoList: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // Below the title, so a long title keeps its words whole on small phones.
+                    if let onTake, o.done == nil, o.assignees.isEmpty {
+                        Button { Haptic.tap(); onTake(o) } label: {
+                            Text(TodoText.take).font(.swLabel).foregroundStyle(p.primary.color)
+                                .padding(.horizontal, 14).frame(minHeight: 40)
+                                .overlay(Capsule().stroke(p.primary.color, lineWidth: 1.5))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(TodoText.takeLabel(o.title))
+                    }
+                    }
                     HStack(spacing: 4) {
                         ForEach(o.assignees, id: \.self) { id in
                             if let m = members.first(where: { $0.id == id }) { PersonChip(name: m.displayName, color: m.color) }

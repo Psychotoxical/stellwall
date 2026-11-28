@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { MemberDto } from "@stellwall/shared";
-import { api } from "../api.ts";
+import { api, ApiError } from "../api.ts";
 import { Button, Dialog, Notice, PersonChip } from "../components/ui.tsx";
 import { VisibilitySheet, visibilityLabel } from "../components/VisibilitySheet.tsx";
 import { Icon } from "../icons.ts";
@@ -36,6 +36,15 @@ export function Todos() {
     }
   };
   const openRule = async (id: string) => setForm({ rule: await api<TodoRule>(`/api/todos/${id}`) });
+  const take = async (o: OccurrenceDto) => {
+    setError(null);
+    try {
+      await api(`/api/todos/${o.todoId}/take`, { method: "POST" });
+    } catch (e) {
+      setError(e instanceof ApiError && e.status === 409 ? de.todos.taken : de.errors.generic);
+    }
+    await refresh();
+  };
 
   return (
     <div className="shop">
@@ -59,7 +68,7 @@ export function Todos() {
       {list.data && list.data.length > 0 && (
         <ul className="box todolist">
           {list.data.map((o) => (
-            <TodoRow key={o.todoId + (o.date ?? "")} o={o} members={members} onToggle={() => toggle(o)} onOpen={() => void openRule(o.todoId)} />
+            <TodoRow key={o.todoId + (o.date ?? "")} o={o} members={members} onToggle={() => toggle(o)} onOpen={() => void openRule(o.todoId)} onTake={() => void take(o)} />
           ))}
         </ul>
       )}
@@ -78,7 +87,7 @@ function when(o: OccurrenceDto): string {
   return hasTime && hasTime !== "00:00" ? `${day}, ${hasTime}` : day;
 }
 
-export function TodoRow({ o, members, onToggle, onOpen }: { o: OccurrenceDto; members: MemberDto[]; onToggle: () => void; onOpen: () => void }) {
+export function TodoRow({ o, members, onToggle, onOpen, onTake }: { o: OccurrenceDto; members: MemberDto[]; onToggle: () => void; onOpen: () => void; onTake?: () => void }) {
   const person = (id: string) => members.find((m) => m.id === id);
   const done = !!o.done;
   return (
@@ -91,6 +100,9 @@ export function TodoRow({ o, members, onToggle, onOpen }: { o: OccurrenceDto; me
         </small>
       </button>
       <span className="chips">
+        {onTake && !done && o.assignees.length === 0 && (
+          <button type="button" className="take" aria-label={de.todos.takeLabel(o.title)} onClick={onTake}>{de.todos.take}</button>
+        )}
         {o.assignees.map((id) => {
           const m = person(id);
           return m ? <PersonChip key={id} name={m.displayName} color={m.color} /> : null;

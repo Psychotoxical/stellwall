@@ -4,6 +4,7 @@ import { Icon } from "../icons.ts";
 import { Wordmark } from "../components/Wordmark.tsx";
 import { useMe } from "../session.ts";
 import { de } from "../text/de.ts";
+import { ChallengeBox } from "./ChallengeBox.tsx";
 import { useBoard, useMembers, useTodos, type BoardRow } from "../shopping-api.ts";
 import { TodoRow } from "./Todos.tsx";
 import { useQueryClient } from "@tanstack/react-query";
@@ -66,6 +67,7 @@ export function Home() {
     <>
       <div className="homebrand"><Wordmark size="sm" /></div>
       <Header sub={today} title={de.home.hello(me.displayName)} />
+      <ChallengeBox />
       <div className="cols">
         <Board />
         <section aria-labelledby="areas-h">

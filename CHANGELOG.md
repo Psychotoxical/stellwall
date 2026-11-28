@@ -7,6 +7,8 @@ Every version has its own section. The section of a version becomes the text of 
 ### Added
 
 - Shopping lists (web, Android, iPhone): "Weg durch den Laden" under "Listen verwalten" puts the areas in the order you walk through the shop; the list shows them that way for everyone who sees it, each list with its own order.
+- To-do challenge: an admin sets it up under "Mehr" (web) with a prize, an optional code and link, and who plays. The start page announces it at once in a coloured box; it counts from the first of the next month, every ticked-off to-do is a point and everyone sees the standings. Whoever leads at the end of the month sees the prize with its code to copy and a link to redeem; with a tie all leaders win, without any points it carries on into the next month.
+- To-dos nobody has can be taken over with one tap ("Übernehmen"); if someone else was quicker, the page says so.
 
 ### Fixed
 

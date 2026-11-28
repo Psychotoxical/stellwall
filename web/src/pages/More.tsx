@@ -34,6 +34,13 @@ export function More() {
           <small />
         </Link>
         {me.role === "admin" && (
+          <Link to="/challenge" className="area">
+            <Icon.Todos className="ico" aria-hidden="true" />
+            <b>{de.challenge.page}</b>
+            <small />
+          </Link>
+        )}
+        {me.role === "admin" && (
           <Link to="/mealie" className="area">
             <Icon.Settings className="ico" aria-hidden="true" />
             <b>{de.mealie.page}</b>

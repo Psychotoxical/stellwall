@@ -77,6 +77,11 @@ class FakeTodos : TodosApi {
     override suspend fun done(id: String, date: String) { calls += "done:$id:$date" }
     override suspend fun undone(id: String, date: String) { calls += "undone:$id:$date" }
     override suspend fun todoSuggestions(q: String) = listOf("Müll rausbringen")
+    var takeFails = false
+    override suspend fun take(id: String) {
+        calls += "take:$id"
+        if (takeFails) throw app.stellwall.api.ApiException(409, "taken")
+    }
 }
 
 class TodosModelTest {
@@ -94,6 +99,18 @@ class TodosModelTest {
         assertEquals("done:t1:2026-11-27", f.calls.first { it.startsWith("done") })
         m.toggle(f.list[1])
         assertEquals("done:t2:1970-01-01", f.calls.last { it.startsWith("done") })
+    }
+
+    @Test fun `a to-do nobody has is taken, a quicker one is named`() = runTest {
+        val f = FakeTodos()
+        val m = TodosModel(f, me)
+        m.load()
+        m.take(f.list[1])
+        assertEquals("take:t2", f.calls.first { it.startsWith("take") })
+        assertEquals(null, m.state.value.error)
+        f.takeFails = true
+        m.take(f.list[1])
+        assertEquals(TodoText.TAKEN, m.state.value.error)
     }
 
     @Test fun `a draft becomes the server's body, mistakes are named`() {

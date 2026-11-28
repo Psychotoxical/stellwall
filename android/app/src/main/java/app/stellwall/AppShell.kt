@@ -85,6 +85,7 @@ fun AppShell(
     todosApi: TodosApi? = null,
     accountApi: AccountApi? = null,
     documentsApi: app.stellwall.api.DocumentsApi? = null,
+    challengeApi: app.stellwall.api.ChallengeApi? = null,
     live: Flow<LiveEvent> = emptyFlow(),
     webUrl: String? = null,
     link: String? = null,
@@ -130,6 +131,7 @@ fun AppShell(
     LaunchedEffect(live) { lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { live.collect { hints.emit(it) } } }
 
     val start = remember(api) { api?.let { a -> StartModel(board = { a.board() }, dismiss = { a.boardDismiss(it) }, seenAll = { a.boardSeen() }) } }
+    val challenge = remember(challengeApi) { challengeApi?.let { app.stellwall.start.ChallengeModel(it) } }
     val shopping = remember(api, member) { if (api != null && member != null) ShoppingModel(api, member) else null }
     val calendar = remember(calendarApi, member) { if (calendarApi != null && member != null) CalendarModel(calendarApi, member) else null }
     val meals = remember(mealsApi) { mealsApi?.let { MealsModel(it) } }
@@ -171,7 +173,7 @@ fun AppShell(
                 more && member != null && accountApi != null -> MoreScreen(accountApi, member, info, webUrl, onMemberChanged, onSignOut, onBack = { more = false })
                 tab == Tab.Start && start != null && member != null -> StartScreen(
                     member, start, hints, mine = mine, onMore = { more = true },
-                    banner = { if (accountApi != null) UpdateBanner(accountApi, info) },
+                    banner = { if (accountApi != null) UpdateBanner(accountApi, info) }, challenge = challenge,
                 ) { target -> go(target) }
                 tab == Tab.Einkauf && shopping != null -> ShoppingScreen(shopping, listId, hints, leaveScope = scope)
                 tab == Tab.Essen && meals != null && mealsApi != null -> androidx.compose.runtime.key(calTarget) {

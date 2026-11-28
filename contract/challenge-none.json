@@ -1,0 +1,8 @@
+{
+  "status": 200,
+  "body": {
+    "current": null,
+    "won": [],
+    "last": null
+  }
+}

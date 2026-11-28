@@ -34,6 +34,9 @@ object TodoText {
     const val EDIT = "To-do bearbeiten"
     const val MINE = "Meine"
     const val ALL = "Alle"
+    const val TAKE = "Übernehmen"
+    fun takeLabel(title: String) = "$title übernehmen"
+    const val TAKEN = "Das hat schon jemand übernommen."
     const val OVERDUE = "Überfällig"
     fun check(t: String) = "$t abhaken"
     fun uncheck(t: String) = "$t wieder offen"
@@ -114,6 +117,20 @@ class TodosModel(private val api: TodosApi, val me: Member) {
             if (e is CancellationException) throw e
             _state.update { it.copy(list = before, error = TodoText.GENERIC) }
         }
+    }
+
+    /** Takes a to-do nobody has; if someone else was quicker, it says so. */
+    suspend fun take(o: Occurrence) {
+        val error = try {
+            api.take(o.todoId)
+            null
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (e is app.stellwall.api.ApiException && e.status == 409) TodoText.TAKEN else TodoText.GENERIC
+        }
+        // The list shows who has it now; the note stays after the reload.
+        load()
+        _state.update { it.copy(error = error) }
     }
 
     suspend fun rule(id: String): TodoRule? = try {
