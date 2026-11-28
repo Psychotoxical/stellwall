@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.18] - 2026-11-28
+
 ### Added
 
 - Shopping lists (web, Android, iPhone): "Weg durch den Laden" under "Listen verwalten" puts the areas in the order you walk through the shop; the list shows them that way for everyone who sees it, each list with its own order.
