@@ -304,7 +304,8 @@ enum SwipeMath {
  * Swipe a row as iPhone notifications do: to the right for the leading action (tick off), to the left
  * for the trailing one (delete). A short swipe opens the row and shows the action as a button; only a
  * long swipe across most of the row runs it at once, with a tick where it counts. A quick flick does
- * nothing. It only takes over when the finger moves clearly sideways, so scrolling stays.
+ * nothing. It only takes over when the finger moves clearly sideways, so scrolling stays, and then it
+ * cancels taps on the row: the tick box moves along under the finger and must not tick off.
  */
 struct SwipeRow: ViewModifier {
     let leading: SwipeAction?
@@ -313,7 +314,6 @@ struct SwipeRow: ViewModifier {
     @State private var start: CGFloat = 0
     @State private var raw: CGFloat = 0
     @State private var width: CGFloat = 0
-    @State private var sideways: Bool?
     @State private var armed = false
     @State private var opened = false
     @Environment(\.palette) private var p
@@ -335,38 +335,32 @@ struct SwipeRow: ViewModifier {
             }
             .clipped()
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 16)
-                    .onChanged { v in
-                        if sideways == nil {
-                            sideways = abs(v.translation.width) > abs(v.translation.height) * 1.6
-                            start = offset
-                        }
-                        guard sideways == true else { return }
-                        var r = start + v.translation.width
-                        if leading == nil { r = min(r, 0) }
-                        if trailing == nil { r = max(r, 0) }
-                        raw = r
-                        let now = SwipeMath.armed(r, width: width)
-                        if now != armed {
-                            armed = now
-                            if now { Haptic.tap() }
-                        }
-                        offset = SwipeMath.shown(r, width: width)
+            .gesture(SidewaysPan(
+                began: { start = offset; opened = false },
+                changed: { dx in
+                    var r = start + dx
+                    if leading == nil { r = min(r, 0) }
+                    if trailing == nil { r = max(r, 0) }
+                    raw = r
+                    let now = SwipeMath.armed(r, width: width)
+                    if now != armed {
+                        armed = now
+                        if now { Haptic.tap() }
                     }
-                    .onEnded { _ in
-                        defer { sideways = nil; armed = false }
-                        guard sideways == true else { return }
-                        let picked = raw > 0 ? leading : trailing
-                        switch SwipeMath.end(raw, width: width) {
-                        case .run: if let picked { run(picked) } else { close() }
-                        case .open:
-                            opened = true
-                            withAnimation(.spring(duration: 0.25)) { offset = (raw > 0 ? 1 : -1) * SwipeMath.reach }
-                        case .close: close()
-                        }
+                    offset = SwipeMath.shown(r, width: width)
+                },
+                ended: {
+                    defer { armed = false }
+                    let picked = raw > 0 ? leading : trailing
+                    switch SwipeMath.end(raw, width: width) {
+                    case .run: if let picked { run(picked) } else { close() }
+                    case .open:
+                        opened = true
+                        withAnimation(.spring(duration: 0.25)) { offset = (raw > 0 ? 1 : -1) * SwipeMath.reach }
+                    case .close: close()
                     }
-            )
+                }
+            ))
             .accessibilityActions {
                 if let leading { Button(leading.label, action: leading.action) }
                 if let trailing { Button(trailing.label, action: trailing.action) }
@@ -400,6 +394,45 @@ struct SwipeRow: ViewModifier {
             .accessibilityLabel(a.label)
         }
         .animation(.spring(duration: 0.2), value: armed)
+    }
+}
+
+/**
+ * A sideways pan from UIKit, as iPhone lists use for their rows: it starts only when the finger moves
+ * clearly sideways, so the page still scrolls, and once it runs UIKit cancels the touch for the views
+ * below, so the tick box under the finger is not tapped. [changed] gets the way since the start.
+ */
+struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let began: () -> Void
+    let changed: (CGFloat) -> Void
+    let ended: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let g = UIPanGestureRecognizer()
+        g.delegate = context.coordinator
+        return g
+    }
+
+    func handleUIGestureRecognizerAction(_ g: UIPanGestureRecognizer, context: Context) {
+        switch g.state {
+        case .began:
+            began()
+            changed(g.translation(in: g.view).x)
+        case .changed: changed(g.translation(in: g.view).x)
+        case .ended, .cancelled, .failed: ended()
+        default: break
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let t = pan.translation(in: pan.view)
+            return abs(t.x) > abs(t.y) * 1.6
+        }
     }
 }
 

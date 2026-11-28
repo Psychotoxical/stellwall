@@ -41,7 +41,11 @@ final class SampleShoppingAPI: ShoppingAPI {
             return i
         }
     }
-    func deleteItem(id: String) async throws { items.removeAll { $0.id == id } }
+    /** Like the server: a second delete of the same item is refused (404). */
+    func deleteItem(id: String) async throws {
+        guard items.contains(where: { $0.id == id }) else { throw URLError(.badServerResponse) }
+        items.removeAll { $0.id == id }
+    }
     func suggestions(_ q: String) async throws -> [Suggestion] { [] }
 }
 #endif
