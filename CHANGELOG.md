@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.17] - 2026-11-28
+
 ### Changed
 
 - Swiping a row (iPhone and Android) works like iPhone notifications: a short swipe only opens the row and shows its button, a tap on it ticks off or deletes; only a long swipe across most of the row does it at once, with a tick where it counts. A quick flick does nothing.
