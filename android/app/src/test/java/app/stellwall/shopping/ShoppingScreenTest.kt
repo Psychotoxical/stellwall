@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import app.stellwall.api.BoardRow
 import app.stellwall.api.Item
 import app.stellwall.api.ItemChange
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.time.LocalDate
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,7 +57,11 @@ class SampleShopping : ShoppingApi {
     override suspend fun boardSeen() {}
     override suspend fun lists() = listOf(ShoppingList("l1", "Einkauf", Visibility(true, emptyList()), "me", 3), ShoppingList("l2", "Drogerie", Visibility(false, listOf("me")), "me", 0))
     override suspend fun createList(name: String, visibility: Visibility) = lists()[0]
-    override suspend fun updateList(id: String, name: String?, visibility: Visibility?) = lists()[0]
+    val orders = mutableListOf<List<String>>()
+    override suspend fun updateList(id: String, name: String?, visibility: Visibility?, categoryOrder: List<String>?): ShoppingList {
+        categoryOrder?.let { orders += it }
+        return lists()[0]
+    }
     override suspend fun deleteList(id: String) {}
     override suspend fun clearList(id: String) {}
     override suspend fun items(listId: String) = if (listId == "l1") items else emptyList()
@@ -129,6 +135,22 @@ class ShoppingScreenTest {
         compose.waitForIdle()
         assert(api.deleted.isEmpty()) { "a flick must not delete" }
         assert(compose.onAllNodes(hasTestTag("swipe-action")).fetchSemanticsNodes().isEmpty()) { "a flick must not open the row" }
+    }
+
+    @Test fun `an area moved up in the way through the shop is saved`() {
+        val api = SampleShopping()
+        compose.setContent { StellwallTheme(world = "salbei", dark = false) { ShoppingScreen(ShoppingModel(api, api.me)) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("Bananen")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText(ShopText.MANAGE).performClick()
+        compose.onNodeWithText(ShopText.ORDER).performClick()
+        compose.onNodeWithContentDescription(ShopText.moveUp("Getränke")).performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("src/test/screenshots/shopping-order.png")
+        compose.onNodeWithText(ShopText.SAVE).performClick()
+        compose.waitUntil(5_000) { api.orders.isNotEmpty() }
+        val sent = api.orders.last()
+        assertEquals(app.stellwall.api.CATEGORIES.indexOf("Getränke") - 1, sent.indexOf("Getränke"))
+        assertEquals(app.stellwall.api.CATEGORIES.size, sent.size)
     }
 
     @Test fun `start shows the board and the areas`() {

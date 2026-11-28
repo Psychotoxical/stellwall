@@ -6,6 +6,8 @@ const ICONS = [
   "home-smile", "cart-large-2", "calendar", "chef-hat-minimalistic", "checklist-minimalistic", "menu-dots",
   "cake", "users-group-rounded", "user-rounded", "bell", "settings", "trash-bin-minimalistic", "notebook-bookmark", "document-text",
 ];
+// Small chevrons look better as plain outlines; the file keeps the short name.
+const OUTLINE = ["alt-arrow-up", "alt-arrow-down"];
 const set = JSON.parse(readFileSync("node_modules/@iconify-json/solar/icons.json", "utf8"));
 const out = "android/app/src/main/res/drawable";
 mkdirSync(out, { recursive: true });
@@ -30,8 +32,8 @@ function flatten(body) {
     });
 }
 
-for (const name of ICONS) {
-  const icon = set.icons[`${name}-bold-duotone`];
+for (const name of [...ICONS, ...OUTLINE]) {
+  const icon = set.icons[`${name}-${OUTLINE.includes(name) ? "outline" : "bold-duotone"}`];
   if (!icon) throw new Error(`missing icon ${name}`);
   const flat = flatten(icon.body);
   if (/<(g|circle|rect|ellipse|polygon|line)\b/.test(flat)) throw new Error(`${name}: unsupported shape`);
@@ -51,4 +53,4 @@ ${paths.join("\n")}
 `;
   writeFileSync(`${out}/ic_${name.replace(/-/g, "_")}.xml`, xml);
 }
-console.log(`wrote ${ICONS.length} icons`);
+console.log(`wrote ${ICONS.length + OUTLINE.length} icons`);

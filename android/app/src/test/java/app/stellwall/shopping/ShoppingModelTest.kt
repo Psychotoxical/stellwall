@@ -52,7 +52,10 @@ class ShoppingModelTest {
         }
         override suspend fun deleteItem(id: String) { calls += "delete:$id" }
         override suspend fun createList(name: String, visibility: Visibility) = ShoppingList("l3", name, visibility, "me", 0).also { lists = lists + it }
-        override suspend fun updateList(id: String, name: String?, visibility: Visibility?) = lists.first { it.id == id }
+        override suspend fun updateList(id: String, name: String?, visibility: Visibility?, categoryOrder: List<String>?): ShoppingList {
+            if (categoryOrder != null) calls += "order:$id:${categoryOrder.joinToString(",")}"
+            return lists.first { it.id == id }
+        }
         override suspend fun deleteList(id: String) { calls += "deleteList:$id" }
         override suspend fun clearList(id: String) { calls += "clearList:$id"; items[id] = emptyList() }
         override suspend fun suggestions(q: String) = listOf(Suggestion("Milch", "Kühlregal"))
@@ -86,6 +89,22 @@ class ShoppingModelTest {
         assertEquals(listOf("Obst & Gemüse", "Drogerie"), s.groups.map { it.category })
         assertEquals(listOf("Äpfel", "Bananen"), s.groups[0].items.map { it.name })
         assertEquals(listOf("Brot"), s.checked.map { it.name })
+    }
+
+    @Test fun `open items follow the list's way through the shop`() = runTest {
+        val f = fake()
+        f.lists = f.lists.map { if (it.id == "l1") it.copy(categoryOrder = listOf("Drogerie")) else it }
+        val m = ShoppingModel(f, me)
+        m.load()
+        assertEquals(listOf("Drogerie", "Obst & Gemüse"), m.state.value.groups.map { it.category })
+    }
+
+    @Test fun `a new order is saved for the open list`() = runTest {
+        val f = fake()
+        val m = ShoppingModel(f, me)
+        m.load()
+        m.setOrder(listOf("Tier", "Drogerie"))
+        assertTrue(f.calls.contains("order:l1:Tier,Drogerie"))
     }
 
     @Test fun `a chosen list opens`() = runTest {

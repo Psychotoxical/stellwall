@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, count, eq, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
+import { CATEGORIES, categoryOrder, type Category } from "@stellwall/shared";
 import type { Db } from "../db/client.ts";
 import { catalogEntries, items, listMembers, lists } from "../db/schema.ts";
 import { requireMember } from "../auth/guard.ts";
@@ -12,7 +13,11 @@ export const DEFAULT_LIST_NAME = "Einkauf";
 const visibilityBody = z.object({ everyone: z.boolean(), memberIds: z.array(z.uuid()).max(50) });
 const nameSchema = z.string().trim().min(1).max(40);
 const createBody = z.object({ name: nameSchema, visibility: visibilityBody });
-const patchBody = z.object({ name: nameSchema.optional(), visibility: visibilityBody.optional() });
+const orderSchema = z
+  .array(z.enum(CATEGORIES))
+  .max(CATEGORIES.length)
+  .refine((o) => new Set(o).size === o.length, "doubled area");
+const patchBody = z.object({ name: nameSchema.optional(), visibility: visibilityBody.optional(), categoryOrder: orderSchema.optional() });
 const idParam = z.object({ id: z.uuid() });
 
 export type ListDto = {
@@ -21,6 +26,8 @@ export type ListDto = {
   visibility: { everyone: boolean; memberIds: string[] };
   createdBy: string;
   openCount: number;
+  /** Every area once, in the order the list shows them. */
+  categoryOrder: Category[];
 };
 
 async function setMembers(db: Db, listId: string, everyone: boolean, memberIds: string[], creator: string) {
@@ -41,6 +48,7 @@ export async function listRoutes(app: FastifyInstance, opts: { db: Db; now: () =
       visibility: { everyone: l.everyone, memberIds: l.everyone ? [] : await listMemberIds(db, l.id) },
       createdBy: l.createdBy,
       openCount: open[0]?.n ?? 0,
+      categoryOrder: categoryOrder(l.categoryOrder),
     };
   }
 
@@ -82,6 +90,7 @@ export async function listRoutes(app: FastifyInstance, opts: { db: Db; now: () =
     const set: Partial<typeof lists.$inferInsert> = {};
     if (body.data.name) set.name = body.data.name;
     if (body.data.visibility) set.everyone = body.data.visibility.everyone;
+    if (body.data.categoryOrder) set.categoryOrder = categoryOrder(body.data.categoryOrder);
     const [updated] = Object.keys(set).length ? await db.update(lists).set(set).where(eq(lists.id, l.id)).returning() : [l];
     if (body.data.visibility) await setMembers(db, l.id, body.data.visibility.everyone, body.data.visibility.memberIds, l.createdBy);
     if (l.everyone && body.data.visibility && !body.data.visibility.everyone) await unlearnFromFamily(db, l.id, l.createdBy, now());

@@ -31,6 +31,7 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -76,6 +77,7 @@ import app.stellwall.theme.LocalPalette
 import app.stellwall.ui.BoxCard
 import app.stellwall.ui.GhostButton
 import app.stellwall.ui.Icons
+import app.stellwall.api.categoryOrder
 import app.stellwall.ui.LinkButton
 import app.stellwall.ui.Notice
 import app.stellwall.ui.PageHead
@@ -107,6 +109,7 @@ private sealed interface Open {
     data class NewListVisibility(val name: String) : Open
     data class EditItem(val item: Item) : Open
     data object Learned : Open
+    data object Order : Open
 }
 
 @Composable
@@ -205,6 +208,7 @@ fun ShoppingScreen(model: ShoppingModel, listId: String? = null, live: Flow<Live
         Open.Manage -> Sheet(ShopText.MANAGE, close) {
             GhostButton(ShopText.NEW_LIST, { open = Open.NewList }, Modifier.fillMaxWidth())
             GhostButton(ShopText.RENAME_LIST, { open = Open.Rename }, Modifier.fillMaxWidth())
+            GhostButton(ShopText.ORDER, { open = Open.Order }, Modifier.fillMaxWidth())
             GhostButton(ShopText.CLEAR_LIST, { open = Open.Clear }, Modifier.fillMaxWidth())
             GhostButton(ShopText.LEARNED, { open = Open.Learned }, Modifier.fillMaxWidth())
             if (list?.createdBy == model.me.id) GhostButton(ShopText.DELETE_LIST, { open = Open.Delete }, Modifier.fillMaxWidth(), danger = true)
@@ -231,6 +235,7 @@ fun ShoppingScreen(model: ShoppingModel, listId: String? = null, live: Flow<Live
             lead = ShopText.NEW_LIST + ": " + o.name, value = Visibility(true, emptyList()), members = s.members, meId = model.me.id, readOnly = false, onClose = close,
         ) { v -> scope.launch { model.createList(o.name, v); open = null } }
         Open.Learned -> LearnedSheet(model, close)
+        Open.Order -> OrderSheet(categoryOrder(list?.categoryOrder.orEmpty()), close) { order -> scope.launch { model.setOrder(order); open = null } }
         is Open.EditItem -> EditItemSheet(o.item, close, onDelete = { scope.launch { model.delete(o.item); open = null } }) { name, qty, cat ->
             scope.launch { if (model.edit(o.item, name, qty, cat)) open = null }
         }
@@ -413,6 +418,40 @@ private fun AmountSheet(pick: Pick, onClose: () -> Unit, onAdd: (String, String)
 }
 
 /** What the family typed in themselves: move it to its section for good, or forget a misspelling. */
+/** The way through the shop: the list's areas, each moved up or down a place. */
+@Composable
+private fun OrderSheet(initial: List<String>, onClose: () -> Unit, onSave: (List<String>) -> Unit) {
+    val p = LocalPalette.current
+    var order by remember { mutableStateOf(initial) }
+    fun move(i: Int, by: Int) { order = order.toMutableList().also { val t = it[i]; it[i] = it[i + by]; it[i + by] = t } }
+    Sheet(ShopText.ORDER, onClose, footer = {
+        PrimaryButton(ShopText.SAVE, { onSave(order) }, Modifier.fillMaxWidth())
+        GhostButton(ShopText.CANCEL, onClose, Modifier.fillMaxWidth())
+    }) {
+        Text(ShopText.ORDER_LEAD, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+        Column {
+            order.forEachIndexed { i, c ->
+                if (i > 0) HorizontalDivider(color = p.rule)
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("${i + 1}", style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.width(24.dp))
+                    Text(c, style = MaterialTheme.typography.titleSmall, color = p.ink, modifier = Modifier.weight(1f))
+                    OrderButton(Icons.UP, ShopText.moveUp(c), enabled = i > 0) { move(i, -1) }
+                    OrderButton(Icons.DOWN, ShopText.moveDown(c), enabled = i < order.lastIndex) { move(i, 1) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OrderButton(icon: Int, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    androidx.compose.material3.IconButton(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.size(48.dp).clip(RadiusSm).background(if (enabled) p.field else androidx.compose.ui.graphics.Color.Transparent),
+    ) { Icon(Icons.vector(icon), contentDescription = label, tint = if (enabled) p.primary else p.rule, modifier = Modifier.size(22.dp)) }
+}
+
 @Composable
 private fun LearnedSheet(model: ShoppingModel, onClose: () -> Unit) {
     val p = LocalPalette.current

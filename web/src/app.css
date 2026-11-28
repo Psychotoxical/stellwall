@@ -148,6 +148,14 @@ h2 { font-family: var(--font-board); font-weight: 800; font-size: 21px; margin: 
 .learned li:first-child { border-top: 0; }
 .learned .n { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .learned select { max-width: 48%; }
+.order { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.order li { display: flex; align-items: center; gap: 6px; padding: 2px 0; border-top: 1px solid var(--rule); }
+.order li:first-child { border-top: 0; }
+.order .pos { flex: none; width: 24px; color: var(--ink-soft); font-variant-numeric: tabular-nums; text-align: right; }
+.order .n { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.order .mv { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 12px; background: var(--field); color: var(--primary); cursor: pointer; }
+.order .mv svg { width: 20px; height: 20px; }
+.order .mv:disabled { background: transparent; color: var(--rule); cursor: default; }
 .recipelist { list-style: none; margin: 0; padding: 0; }
 .recipelist li + li { border-top: 1px solid var(--rule); }
 .recipelist a { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 64px; color: var(--ink); text-decoration: none; font-weight: 600; }

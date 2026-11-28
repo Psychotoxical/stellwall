@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Added
+
+- Shopping lists (web, Android, iPhone): "Weg durch den Laden" under "Listen verwalten" puts the areas in the order you walk through the shop; the list shows them that way for everyone who sees it, each list with its own order.
+
 ### Fixed
 
 - iPhone: a swipe that starts on a row's tick box no longer ticks the row off; a short swipe opens the row, a long one deletes it without "Das hat nicht geklappt".

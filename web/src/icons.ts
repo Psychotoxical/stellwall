@@ -12,5 +12,7 @@ import Trash from "~icons/solar/trash-bin-minimalistic-bold-duotone";
 import Settings from "~icons/solar/settings-bold-duotone";
 import Recipe from "~icons/solar/notebook-bookmark-bold-duotone";
 import Bell from "~icons/solar/bell-bold-duotone";
+import Up from "~icons/solar/alt-arrow-up-outline";
+import Down from "~icons/solar/alt-arrow-down-outline";
 
-export const Icon = { Start, Einkauf, Kalender, Todos, Mehr, Dokumente, Geburtstage, Essensplan, Members, Account, Trash, Settings, Recipe, Bell };
+export const Icon = { Start, Einkauf, Kalender, Todos, Mehr, Dokumente, Geburtstage, Essensplan, Members, Account, Trash, Settings, Recipe, Bell, Up, Down };

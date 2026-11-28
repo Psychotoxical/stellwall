@@ -71,6 +71,13 @@
       "when": 1795864022498,
       "tag": "0009_board_dismissed",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795898674298,
+      "tag": "0010_list_category_order",
+      "breakpoints": true
     }
   ]
 }

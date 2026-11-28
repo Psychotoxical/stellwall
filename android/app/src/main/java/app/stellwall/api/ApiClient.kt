@@ -45,7 +45,7 @@ interface ShoppingApi {
     suspend fun boardDismiss(keys: List<String>) {}
     suspend fun lists(): List<ShoppingList>
     suspend fun createList(name: String, visibility: Visibility): ShoppingList
-    suspend fun updateList(id: String, name: String? = null, visibility: Visibility? = null): ShoppingList
+    suspend fun updateList(id: String, name: String? = null, visibility: Visibility? = null, categoryOrder: List<String>? = null): ShoppingList
     suspend fun deleteList(id: String)
     suspend fun clearList(id: String)
     suspend fun items(listId: String): List<Item>
@@ -183,8 +183,8 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
     override suspend fun createList(name: String, visibility: Visibility) =
         call("POST", "api/lists", encode(NewList.serializer(), NewList(name, visibility))).decode(ShoppingList.serializer())
 
-    override suspend fun updateList(id: String, name: String?, visibility: Visibility?) =
-        call("PATCH", "api/lists/${seg(id)}", encode(ListChange.serializer(), ListChange(name, visibility))).decode(ShoppingList.serializer())
+    override suspend fun updateList(id: String, name: String?, visibility: Visibility?, categoryOrder: List<String>?) =
+        call("PATCH", "api/lists/${seg(id)}", encode(ListChange.serializer(), ListChange(name, visibility, categoryOrder))).decode(ShoppingList.serializer())
 
     override suspend fun deleteList(id: String) {
         call("DELETE", "api/lists/${seg(id)}")

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { alex, fakeApi, renderAt, sam } from "../test-utils.tsx";
 import { de } from "../text/de.ts";
 import type { ItemDto } from "../shopping-api.ts";
+import { CATEGORIES } from "@stellwall/shared";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -239,5 +240,32 @@ describe("shopping layout", () => {
     await screen.findByText("Rucola");
     const rows = document.querySelectorAll(".item");
     expect([...rows].map((r) => r.children.length)).toEqual([3, 3]);
+  });
+});
+
+describe("way through the shop", () => {
+  const water: ItemDto = { ...milk, id: "i2", name: "Wasser", quantity: "", category: "Getränke" };
+
+  it("shows the areas in the order saved for the list", async () => {
+    const ordered = { ...list, categoryOrder: ["Getränke", ...CATEGORIES.filter((c) => c !== "Getränke")] };
+    fakeApi({ ...base([milk, water]), "GET /api/lists": () => ({ status: 200, body: [ordered] }) });
+    renderAt("/einkauf");
+    await screen.findByText("Wasser");
+    const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(heads).toEqual(["Getränke", "Kühlregal"]);
+  });
+
+  it("an area moved up is saved for the list", async () => {
+    const calls = fakeApi({ ...base(), "PATCH /api/lists/l1": () => ({ status: 200, body: list }) });
+    renderAt("/einkauf");
+    fireEvent.click(await screen.findByRole("button", { name: de.shopping.manage }));
+    fireEvent.click(await screen.findByRole("button", { name: de.shopping.order }));
+    const dialog = await screen.findByRole("dialog", { name: de.shopping.order });
+    fireEvent.click(within(dialog).getByRole("button", { name: de.shopping.moveUp("Getränke") }));
+    fireEvent.click(within(dialog).getByRole("button", { name: de.members.save }));
+    await waitFor(() => expect(calls.find((c) => c.key === "PATCH /api/lists/l1")).toBeTruthy());
+    const sent = (calls.find((c) => c.key === "PATCH /api/lists/l1")!.body as { categoryOrder: string[] }).categoryOrder;
+    expect(sent.indexOf("Getränke")).toBe(CATEGORIES.indexOf("Getränke") - 1);
+    expect(sent).toHaveLength(CATEGORIES.length);
   });
 });

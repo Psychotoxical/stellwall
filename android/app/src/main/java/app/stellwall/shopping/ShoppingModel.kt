@@ -3,6 +3,7 @@ package app.stellwall.shopping
 import app.stellwall.api.quietly
 import app.stellwall.api.BoardRow
 import app.stellwall.api.CATEGORIES
+import app.stellwall.api.categoryOrder
 import app.stellwall.api.Item
 import app.stellwall.api.LearnedEntry
 import app.stellwall.api.ItemChange
@@ -34,7 +35,7 @@ data class ShoppingState(
     val groups: List<Group>
         get() {
             val open = items.filter { it.checkedAt == null }
-            val known = CATEGORIES.mapNotNull { c -> open.filter { it.category == c }.takeIf { it.isNotEmpty() }?.let { Group(c, it) } }
+            val known = categoryOrder(list?.categoryOrder.orEmpty()).mapNotNull { c -> open.filter { it.category == c }.takeIf { it.isNotEmpty() }?.let { Group(c, it) } }
             val other = open.filter { it.category !in CATEGORIES }
             return if (other.isEmpty()) known else known + Group(CATEGORIES.last(), other)
         }
@@ -132,6 +133,9 @@ class ShoppingModel(private val api: ShoppingApi, val me: Member) {
     }
 
     suspend fun renameList(name: String) = guard { _state.value.list?.let { api.updateList(it.id, name = name.trim()) }; refresh() }
+
+    /** The way through the shop for the open list, the same for everyone who sees it. */
+    suspend fun setOrder(order: List<String>) = guard { _state.value.list?.let { api.updateList(it.id, categoryOrder = order) }; refresh() }
 
     suspend fun setVisibility(visibility: Visibility) = guard { _state.value.list?.let { api.updateList(it.id, visibility = visibility) }; refresh() }
 

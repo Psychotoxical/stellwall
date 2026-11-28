@@ -40,6 +40,7 @@ describe("contract: start and shopping", () => {
     contract("board", await alex.get("/api/board"));
     contract("board-seen", await alex.post("/api/board/seen"));
     contract("list-renamed", await alex.patch(`/api/lists/${family}`, { name: "Wocheneinkauf" }));
+    contract("list-ordered", await alex.patch(`/api/lists/${family}`, { categoryOrder: ["Obst & Gemüse", "Backwaren", "Fleisch & Fisch", "Kühlregal", "Getränke"] }));
     contract("list-not-creator", await sam.patch(`/api/lists/${family}`, { visibility: { everyone: false, memberIds: [] } }));
     // Store sections in shop order: the apps sort and offer them in this order.
     contract("categories", { statusCode: 200, json: () => CATEGORIES });
