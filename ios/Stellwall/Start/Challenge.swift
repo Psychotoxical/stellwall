@@ -168,14 +168,15 @@ private struct WonCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(ChallengeText.won).font(Fonts.title(21, style: .title3)).accessibilityAddTraits(.isHeader)
-            Text(ChallengeText.wonLead(ChallengeText.monthName(w.month))).font(.swBody)
+            Text(ChallengeText.wonLead(ChallengeText.monthName(w.month))).font(.swBody).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             Text(w.prize).font(Fonts.title(24, style: .title2))
             if let code = w.code {
                 WrapLayout(spacing: 10) {
                     Text(code).font(.system(size: 20, weight: .bold, design: .monospaced)).foregroundStyle(p.ink.color)
                         .textSelection(.enabled)
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(p.surface.color, in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 12).frame(minHeight: 48)
+                        .background(p.surface.color, in: RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("\(ChallengeText.code) \(code)")
                     pill(copied ? ChallengeText.copied : ChallengeText.copy) { UIPasteboard.general.string = code; copied = true; Haptic.tap() }
                 }
