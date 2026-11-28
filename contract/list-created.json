@@ -11,6 +11,21 @@
       ]
     },
     "createdBy": "00000000-0000-4000-8000-000000000003",
-    "openCount": 0
+    "openCount": 0,
+    "categoryOrder": [
+      "Obst & Gemüse",
+      "Backwaren",
+      "Kühlregal",
+      "Fleisch & Fisch",
+      "Tiefkühl",
+      "Vorrat",
+      "Frühstück",
+      "Süßes & Snacks",
+      "Getränke",
+      "Drogerie",
+      "Haushalt",
+      "Tier",
+      "Sonstiges"
+    ]
   }
 }

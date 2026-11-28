@@ -43,6 +43,8 @@ export const lists = pgTable("lists", {
     .references(() => members.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   position: integer("position").notNull().default(0),
+  /** The areas in the order of the way through the shop; null is the usual order. */
+  categoryOrder: text("category_order").array(),
 });
 
 export const listMembers = pgTable(

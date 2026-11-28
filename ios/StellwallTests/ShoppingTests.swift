@@ -27,6 +27,7 @@ final class FakeShopping: ShoppingAPI {
         return l
     }
     func updateList(id: String, name: String?, visibility: Stellwall.Visibility?) async throws { calls.append("updateList:\(id):\(name ?? "-")") }
+    func setCategoryOrder(listId: String, order: [String]) async throws { calls.append("order:\(listId):\(order.joined(separator: ","))") }
     func deleteList(id: String) async throws { calls.append("deleteList:\(id)"); lists.removeAll { $0.id == id } }
     func clearList(id: String) async throws { calls.append("clearList:\(id)"); items[id] = [] }
     func items(listId: String) async throws -> [Item] { items[listId] ?? [] }
@@ -143,6 +144,34 @@ final class ShoppingTests: XCTestCase {
         await m.load()
         await m.leave()
         XCTAssertFalse(f.calls.contains("seen"))
+    }
+
+    func testOpenItemsFollowTheListsWayThroughTheShop() async {
+        let api = sample()
+        api.lists[0].categoryOrder = ["Drogerie"]
+        let m = ShoppingModel(api: api, me: alexMember)
+        await m.load()
+        XCTAssertEqual(m.groups.map(\.category), ["Drogerie", "Obst & Gemüse"])
+        await m.setOrder(["Tier", "Drogerie"])
+        XCTAssertTrue(api.calls.contains("order:l1:Tier,Drogerie"))
+    }
+
+    func testTheWayThroughTheShopParsesAsTheServerSendsIt() async throws {
+        let lists = try APIClient.decoder.decode([ShoppingList].self, from: Contract.load("lists").body)
+        XCTAssertEqual(lists[0].categoryOrder, CATEGORIES)
+        let ordered = try APIClient.decoder.decode(ShoppingList.self, from: Contract.load("list-ordered").body)
+        XCTAssertEqual(Array(categoryOrder(ordered.categoryOrder).prefix(3)), ["Obst & Gemüse", "Backwaren", "Fleisch & Fisch"])
+        XCTAssertEqual(Array(categoryOrder(["Tier", "Gibt es nicht", "Tier"]).prefix(2)), ["Tier", "Obst & Gemüse"])
+        XCTAssertEqual(categoryOrder(nil), CATEGORIES)
+        StubProtocol.reset()
+        StubProtocol.enqueue("list-ordered")
+        try await StubProtocol.client().setCategoryOrder(listId: "l1", order: ["Obst & Gemüse"])
+        XCTAssertEqual(StubProtocol.requests[0].httpMethod, "PATCH")
+        XCTAssertTrue(StubProtocol.requests[0].url!.path.hasSuffix("api/lists/l1"))
+    }
+
+    func testTheWayThroughTheShopPicture() {
+        snap(OrderSheet(initial: CATEGORIES) { _ in }, world: "salbei", named: "order")
     }
 
     func testTheAmountSheetPictures() {

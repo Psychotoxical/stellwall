@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { CATEGORIES } from "@stellwall/shared";
+import { CATEGORIES, categoryOrder } from "@stellwall/shared";
 import { api } from "../api.ts";
 import { Button, Dialog, Notice, TextField } from "../components/ui.tsx";
 import { VisibilitySheet, visibilityLabel } from "../components/VisibilitySheet.tsx";
@@ -20,7 +20,7 @@ export function Shopping() {
   const board = useBoard();
   const list = lists.data?.find((l) => l.id === params.get("liste")) ?? lists.data?.[0];
   const items = useItems(list?.id);
-  const [sheet, setSheet] = useState<null | "tools" | "visibility" | "new" | "rename" | "delete" | "clear" | "learned" | { item: ItemDto }>(null);
+  const [sheet, setSheet] = useState<null | "tools" | "visibility" | "new" | "rename" | "delete" | "clear" | "learned" | "order" | { item: ItemDto }>(null);
   const [error, setError] = useState<string | null>(null);
   const [newName, setNewName] = useState<string | null>(null);
 
@@ -54,7 +54,7 @@ export function Shopping() {
   }
   const open = (items.data ?? []).filter((i) => !i.checkedAt);
   const checked = (items.data ?? []).filter((i) => i.checkedAt);
-  const groups = CATEGORIES.map((c) => ({ c, rows: open.filter((i) => i.category === c) })).filter((g) => g.rows.length);
+  const groups = categoryOrder(list.categoryOrder).map((c) => ({ c, rows: open.filter((i) => i.category === c) })).filter((g) => g.rows.length);
   const isCreator = list.createdBy === me.id;
   const seeLabel = visibilityLabel(list.visibility, members, me.id);
   const highlight = frozenUnseen.current ?? unseen;
@@ -125,6 +125,7 @@ export function Shopping() {
         <div className="toolist">
           <Button variant="ghost" onClick={() => setSheet("new")}>{de.shopping.newList}</Button>
           <Button variant="ghost" onClick={() => setSheet("rename")}>{de.shopping.renameList}</Button>
+          <Button variant="ghost" onClick={() => setSheet("order")}>{de.shopping.order}</Button>
           <Button variant="ghost" onClick={() => setSheet("clear")}>{de.shopping.clearList}</Button>
           <Button variant="ghost" onClick={() => setSheet("learned")}>{de.shopping.learned}</Button>
           {isCreator && <Button variant="danger" onClick={() => setSheet("delete")}>{de.shopping.deleteList}</Button>}
@@ -178,6 +179,16 @@ export function Shopping() {
         </div>
       </Dialog>
       <LearnedDialog open={sheet === "learned"} onClose={() => setSheet(null)} />
+      {sheet === "order" && (
+        <OrderDialog
+          initial={categoryOrder(list.categoryOrder)}
+          onClose={() => setSheet(null)}
+          onSave={async (order) => {
+            await run(() => api(`/api/lists/${list.id}`, { method: "PATCH", body: { categoryOrder: order } }));
+            setSheet(null);
+          }}
+        />
+      )}
       {typeof sheet === "object" && sheet && (
         <EditItem item={sheet.item} onClose={() => setSheet(null)} onDone={async () => { await refresh(); setSheet(null); }} />
       )}
@@ -360,6 +371,40 @@ function AmountDialog({ pick, onClose, onAdd }: { pick: Pick; onClose: () => voi
 }
 
 /** What the family typed in themselves: move it to its section for good, or forget a misspelling. */
+/** The way through the shop: the list's areas, each moved up or down a place. */
+function OrderDialog({ initial, onClose, onSave }: { initial: string[]; onClose: () => void; onSave: (order: string[]) => Promise<void> }) {
+  const [order, setOrder] = useState(initial);
+  const move = (i: number, by: -1 | 1) =>
+    setOrder((o) => {
+      const next = [...o];
+      [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+      return next;
+    });
+  return (
+    <Dialog open title={de.shopping.order} onClose={onClose}>
+      <p>{de.shopping.orderLead}</p>
+      <ol className="order">
+        {order.map((c, i) => (
+          <li key={c}>
+            <span className="pos">{i + 1}</span>
+            <span className="n">{c}</span>
+            <button type="button" className="mv" aria-label={de.shopping.moveUp(c)} disabled={i === 0} onClick={() => move(i, -1)}>
+              <Icon.Up aria-hidden="true" />
+            </button>
+            <button type="button" className="mv" aria-label={de.shopping.moveDown(c)} disabled={i === order.length - 1} onClick={() => move(i, 1)}>
+              <Icon.Down aria-hidden="true" />
+            </button>
+          </li>
+        ))}
+      </ol>
+      <div className="actions">
+        <Button type="button" variant="ghost" onClick={onClose}>{de.members.cancel}</Button>
+        <Button type="button" onClick={() => void onSave(order)}>{de.members.save}</Button>
+      </div>
+    </Dialog>
+  );
+}
+
 function LearnedDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [rows, setRows] = useState<{ name: string; category: string }[] | null>(null);
   useEffect(() => {

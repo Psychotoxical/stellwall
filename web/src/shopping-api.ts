@@ -3,7 +3,7 @@ import type { MemberDto } from "@stellwall/shared";
 import { api } from "./api.ts";
 
 export type Visibility = { everyone: boolean; memberIds: string[] };
-export type ListDto = { id: string; name: string; visibility: Visibility; createdBy: string; openCount: number };
+export type ListDto = { id: string; name: string; visibility: Visibility; createdBy: string; openCount: number; categoryOrder?: string[] };
 export type ItemDto = {
   id: string;
   listId: string;

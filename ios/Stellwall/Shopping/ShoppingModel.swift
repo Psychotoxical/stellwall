@@ -39,6 +39,10 @@ enum ShopText {
     static let tick = "Abhaken"
     static let untick = "Wieder offen"
     static let renameList = "Liste umbenennen"
+    static let order = "Weg durch den Laden"
+    static let orderLead = "Schieb die Bereiche so, wie du durch den Laden gehst. Die Liste zeigt sie dann in dieser Reihenfolge, für alle, die sie sehen."
+    static func moveUp(_ area: String) -> String { "\(area) nach oben" }
+    static func moveDown(_ area: String) -> String { "\(area) nach unten" }
     static let deleteList = "Liste löschen"
     static let clearList = "Liste leeren"
     static let save = "Speichern"
@@ -82,7 +86,7 @@ final class ShoppingModel {
 
     var groups: [ItemGroup] {
         let open = items.filter { $0.checkedAt == nil }
-        var out = CATEGORIES.compactMap { c in
+        var out = categoryOrder(list?.categoryOrder).compactMap { c in
             let inC = open.filter { $0.category == c }
             return inC.isEmpty ? nil : ItemGroup(category: c, items: inC)
         }
@@ -211,6 +215,12 @@ final class ShoppingModel {
             self.list = l
             try await refresh()
         }
+    }
+
+    /** The way through the shop for the open list, the same for everyone who sees it. */
+    func setOrder(_ order: [String]) async {
+        guard let list else { return }
+        await guarded { try await api.setCategoryOrder(listId: list.id, order: order); try await refresh() }
     }
 
     func renameList(_ name: String) async {

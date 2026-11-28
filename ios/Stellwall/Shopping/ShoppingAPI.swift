@@ -6,6 +6,8 @@ struct ShoppingList: Codable, Equatable, Identifiable {
     var visibility: Visibility
     let createdBy: String
     var openCount: Int
+    /** Every area once, in the order of the way through the shop (older servers send none). */
+    var categoryOrder: [String]? = nil
 }
 
 struct Item: Codable, Equatable, Identifiable {
@@ -41,6 +43,13 @@ struct LearnedEntry: Codable, Equatable, Hashable {
 
 /** Store sections in shop order, as the server's shared code has them. */
 let CATEGORIES = ["Obst & Gemüse", "Backwaren", "Kühlregal", "Fleisch & Fisch", "Tiefkühl", "Vorrat", "Frühstück", "Süßes & Snacks", "Getränke", "Drogerie", "Haushalt", "Tier", "Sonstiges"]
+
+/** A list's areas in the order of the way through the shop: the saved ones first, the rest as usual. */
+func categoryOrder(_ saved: [String]?) -> [String] {
+    var first: [String] = []
+    for c in saved ?? [] where CATEGORIES.contains(c) && !first.contains(c) { first.append(c) }
+    return first + CATEGORIES.filter { !first.contains($0) }
+}
 
 /** One line on the board "Seit du zuletzt hier warst". */
 enum BoardRow: Equatable, Identifiable {
@@ -95,6 +104,7 @@ protocol ShoppingAPI {
     func lists() async throws -> [ShoppingList]
     func createList(name: String, visibility: Visibility) async throws -> ShoppingList
     func updateList(id: String, name: String?, visibility: Visibility?) async throws
+    func setCategoryOrder(listId: String, order: [String]) async throws
     func deleteList(id: String) async throws
     func clearList(id: String) async throws
     func items(listId: String) async throws -> [Item]
@@ -111,6 +121,7 @@ protocol ShoppingAPI {
 /** Stand-ins for test doubles that do not need them; the server client has its own. */
 extension ShoppingAPI {
     func boardDismiss(_ keys: [String]) async throws {}
+    func setCategoryOrder(listId: String, order: [String]) async throws {}
     func guess(_ name: String) async throws -> CatalogGuess { CatalogGuess(name: name, category: CATEGORIES.last!, known: false) }
     func learned() async throws -> [LearnedEntry] { [] }
     func moveLearned(_ name: String, category: String) async throws {}
@@ -131,6 +142,11 @@ extension APIClient: ShoppingAPI {
     func updateList(id: String, name: String?, visibility: Visibility?) async throws {
         struct Body: Encodable { let name: String?; let visibility: Visibility? }
         try await send("PATCH", "api/lists/\(id)", body: try APIClient.encoder.encode(Body(name: name, visibility: visibility)))
+    }
+
+    func setCategoryOrder(listId: String, order: [String]) async throws {
+        struct Body: Encodable { let categoryOrder: [String] }
+        try await send("PATCH", "api/lists/\(listId)", body: try APIClient.encoder.encode(Body(categoryOrder: order)))
     }
 
     func deleteList(id: String) async throws { try await send("DELETE", "api/lists/\(id)") }

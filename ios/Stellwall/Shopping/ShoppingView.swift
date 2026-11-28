@@ -9,7 +9,7 @@ struct ShoppingView: View {
     @Environment(\.palette) private var p
 
     enum SheetKind: Identifiable {
-        case manage, newList, rename, clear, delete, visibility, learned, edit(Item), amount(Pick)
+        case manage, newList, rename, clear, delete, visibility, learned, order, edit(Item), amount(Pick)
         var id: String {
             switch self {
             case .manage: "manage"
@@ -19,6 +19,7 @@ struct ShoppingView: View {
             case .delete: "delete"
             case .visibility: "vis"
             case .learned: "learned"
+            case .order: "order"
             case let .edit(i): "edit\(i.id)"
             case let .amount(p): "amount\(p.name)"
             }
@@ -131,6 +132,7 @@ struct ShoppingView: View {
             SheetBody(title: ShopText.manage) {
                 GhostButton(ShopText.newList) { sheet = .newList }
                 GhostButton(ShopText.renameList) { sheet = .rename }
+                GhostButton(ShopText.order) { sheet = .order }
                 GhostButton(ShopText.clearList) { sheet = .clear }
                 GhostButton(ShopText.learned) { sheet = .learned }
                 if model.list?.createdBy == model.me.id { GhostButton(ShopText.deleteList, danger: true) { sheet = .delete } }
@@ -158,6 +160,8 @@ struct ShoppingView: View {
             }
         case .learned:
             LearnedSheet(model: model)
+        case .order:
+            OrderSheet(initial: categoryOrder(model.list?.categoryOrder)) { o in Task { await model.setOrder(o) }; sheet = nil }
         case let .amount(pk):
             AmountSheet(pick: pk) { q, c in
                 Task {
@@ -292,6 +296,54 @@ struct AmountSheet: View {
 }
 
 /** What the family typed in themselves: move it to its section for good, or forget a misspelling. */
+/** The way through the shop: the list's areas, each moved up or down a place. */
+struct OrderSheet: View {
+    let onSave: ([String]) -> Void
+    @State private var order: [String]
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.palette) private var p
+
+    init(initial: [String], onSave: @escaping ([String]) -> Void) {
+        _order = State(initialValue: initial)
+        self.onSave = onSave
+    }
+
+    var body: some View {
+        SheetBody(title: ShopText.order) {
+            Text(ShopText.orderLead).font(.swSmall).foregroundStyle(p.inkSoft.color)
+            VStack(spacing: 0) {
+                ForEach(Array(order.enumerated()), id: \.element) { i, c in
+                    if i > 0 { Divider().overlay(p.rule.color) }
+                    HStack(spacing: 6) {
+                        Text("\(i + 1)").font(.swSmall).monospacedDigit().foregroundStyle(p.inkSoft.color).frame(width: 24, alignment: .trailing)
+                        Text(c).font(.swLabel).foregroundStyle(p.ink.color).frame(maxWidth: .infinity, alignment: .leading)
+                        arrow("chevron.up", ShopText.moveUp(c), enabled: i > 0) { move(i, -1) }
+                        arrow("chevron.down", ShopText.moveDown(c), enabled: i < order.count - 1) { move(i, 1) }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } footer: {
+            PrimaryButton(ShopText.save) { onSave(order); dismiss() }
+            GhostButton(ShopText.cancel) { dismiss() }
+        }
+    }
+
+    private func move(_ i: Int, _ by: Int) { order.swapAt(i, i + by) }
+
+    private func arrow(_ symbol: String, _ label: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 17, weight: .semibold))
+                .foregroundStyle((enabled ? p.primary : p.rule).color)
+                .frame(width: 44, height: 44)
+                .background(enabled ? p.field.color : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .accessibilityLabel(label)
+    }
+}
+
 struct LearnedSheet: View {
     let model: ShoppingModel
     @State private var rows: [LearnedEntry]?

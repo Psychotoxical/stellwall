@@ -29,7 +29,11 @@ class ApiException(val status: Int, val code: String, val until: String? = null)
 data class Visibility(val everyone: Boolean, val memberIds: List<String>)
 
 @Serializable
-data class ShoppingList(val id: String, val name: String, val visibility: Visibility, val createdBy: String, val openCount: Int)
+data class ShoppingList(
+    val id: String, val name: String, val visibility: Visibility, val createdBy: String, val openCount: Int,
+    /** Every area once, in the order of the way through the shop (older servers send none). */
+    val categoryOrder: List<String> = emptyList(),
+)
 
 @Serializable
 data class Item(
@@ -69,7 +73,7 @@ internal data class NewItem(val name: String, val quantity: String? = null, val 
 internal data class NewList(val name: String, val visibility: Visibility)
 
 @Serializable
-internal data class ListChange(val name: String? = null, val visibility: Visibility? = null)
+internal data class ListChange(val name: String? = null, val visibility: Visibility? = null, val categoryOrder: List<String>? = null)
 
 /** One line on the board "Seit du zuletzt hier warst". */
 sealed interface BoardRow {
@@ -124,3 +128,9 @@ val CATEGORIES = listOf(
     "Obst & Gemüse", "Backwaren", "Kühlregal", "Fleisch & Fisch", "Tiefkühl", "Vorrat", "Frühstück",
     "Süßes & Snacks", "Getränke", "Drogerie", "Haushalt", "Tier", "Sonstiges",
 )
+
+/** A list's areas in the order of the way through the shop: the saved ones first, the rest as usual. */
+fun categoryOrder(saved: List<String>): List<String> {
+    val first = saved.distinct().filter { it in CATEGORIES }
+    return first + CATEGORIES.filter { it !in first }
+}
