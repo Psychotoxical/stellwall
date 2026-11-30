@@ -47,6 +47,21 @@ describe("shift plan", () => {
     expect((await sam.get("/api/shifts?month=2026-12")).json().days).toHaveLength(1);
   });
 
+  it("someone else's plan can be filled in for them and sits with them", async () => {
+    const { f, sam, alex } = await start();
+    const res = await alex.put("/api/shifts", { memberId: f.sam.id, days: [{ date: "2026-12-01", code: "S2" }] });
+    expect(res.statusCode).toBe(200);
+    expect((await sam.get("/api/shifts?month=2026-12")).json().days).toEqual([{ date: "2026-12-01", code: "S2" }]);
+    expect((await alex.get(`/api/shifts?month=2026-12&memberId=${f.sam.id}`)).json().days).toEqual([{ date: "2026-12-01", code: "S2" }]);
+    expect((await alex.get("/api/shifts?month=2026-12")).json().days).toEqual([]);
+    const cal = (await alex.get("/api/calendar?from=2026-11-30T23:00:00.000Z&to=2026-12-31T23:00:00.000Z")).json() as { title: string; forWhom: string[] }[];
+    expect(cal.find((e) => e.title === "Spätdienst")!.forWhom).toEqual([f.sam.id]);
+    // Her own change replaces the one filled in for her.
+    await sam.put("/api/shifts", { days: [{ date: "2026-12-01", code: "F1" }] });
+    expect((await alex.get(`/api/shifts?month=2026-12&memberId=${f.sam.id}`)).json().days).toEqual([{ date: "2026-12-01", code: "F1" }]);
+    expect((await alex.put("/api/shifts", { memberId: "00000000-0000-4000-8000-000000000999", days: [{ date: "2026-12-01", code: "F1" }] })).statusCode).toBe(400);
+  });
+
   it("a shift at other times is kept with its own times", async () => {
     const { sam } = await start();
     await sam.put("/api/shifts", { days: [{ date: "2026-12-03", code: "dienst", start: "10:00", end: "18:00" }] });

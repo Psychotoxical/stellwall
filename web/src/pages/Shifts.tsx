@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api.ts";
-import { Button, Notice } from "../components/ui.tsx";
+import { Button, Dialog, Notice, PersonChip } from "../components/ui.tsx";
+import { useMembers } from "../shopping-api.ts";
+import { useMe } from "../session.ts";
 import { de } from "../text/de.ts";
 import { Header } from "./Home.tsx";
 
@@ -42,9 +44,17 @@ export function shiftTag(d: ShiftDay, types: ShiftType[]): string {
 /** The duty plan: pick a shift, tap the days; or read a photo of the printed plan. */
 export function Shifts() {
   const qc = useQueryClient();
+  const me = useMe().data!;
+  const members = useMembers().data ?? [];
+  const [who, setWho] = useState(me.id);
   const [month, setMonth] = useState(() => monthOf(new Date(Date.now() + 5 * 86_400_000)));
-  const q = useQuery({ queryKey: ["shifts", month], queryFn: () => api<ShiftsDto>(`/api/shifts?month=${month}`) });
-  const [brush, setBrush] = useState<string | null>("F1");
+  const key = ["shifts", month, who];
+  const q = useQuery({ queryKey: key, queryFn: () => api<ShiftsDto>(`/api/shifts?month=${month}&memberId=${who}`) });
+  const [brush, setBrush] = useState("F1");
+  // A day that already has a shift asks before it changes; emptying a month asks too.
+  const [ask, setAsk] = useState<ShiftDay | null>(null);
+  const [askClear, setAskClear] = useState(false);
+  const whoName = members.find((m) => m.id === who)?.displayName ?? me.displayName;
   const [error, setError] = useState<string | null>(null);
   const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
   const [found, setFound] = useState<ShiftDay[] | null>(null);
@@ -55,21 +65,25 @@ export function Shifts() {
   const save = async (days: { date: string; code: string | null; start?: string; end?: string }[]) => {
     setError(null);
     try {
-      await api("/api/shifts", { method: "PUT", body: { days } });
+      await api("/api/shifts", { method: "PUT", body: { memberId: who, days } });
     } catch {
       setError(de.errors.generic);
     }
-    await qc.invalidateQueries({ queryKey: ["shifts", month] });
+    await qc.invalidateQueries({ queryKey: key });
     await qc.invalidateQueries({ queryKey: ["calendar"] });
   };
 
-  // A tap gives the day the chosen shift; the same shift again, or "Leeren", takes it away.
-  const tap = (date: string) => {
-    const now = byDate.get(date);
-    const code = brush === null || now?.code === brush ? null : brush;
-    qc.setQueryData<ShiftsDto>(["shifts", month], (old) => old && { ...old, days: [...old.days.filter((d) => d.date !== date), ...(code ? [{ date, code }] : [])] });
+  const put = (date: string, code: string | null) => {
+    qc.setQueryData<ShiftsDto>(key, (old) => old && { ...old, days: [...old.days.filter((d) => d.date !== date), ...(code ? [{ date, code }] : [])] });
     void save([{ date, code }]);
   };
+  // A tap on an empty day gives it the chosen shift; a day with a shift asks first, so nothing goes by accident.
+  const tap = (date: string) => {
+    const now = byDate.get(date);
+    if (now) setAsk(now);
+    else put(date, brush);
+  };
+  const brushShort = types.find((t) => t.code === brush)?.short ?? "";
 
   const first = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1);
   const lead = (first.getDay() + 6) % 7;
@@ -93,12 +107,25 @@ export function Shifts() {
           <button type="button" className="iconbtn" aria-label={de.calendar.next} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
         </span>
       </div>
+      {members.length > 1 && (
+        <fieldset className="field plain">
+          <legend className="legend">{de.shifts.forWhom}</legend>
+          <div className="people">
+            {members.map((m) => (
+              <label key={m.id} className="person">
+                <input type="radio" name="shift-who" checked={who === m.id} onChange={() => setWho(m.id)} />
+                <PersonChip name={m.displayName} color={m.color} />
+                {m.displayName}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      )}
       <p className="lead">{de.shifts.lead}</p>
       <div className="catchips" role="group" aria-label={de.shifts.pick}>
         {types.map((t) => (
           <button key={t.code} type="button" className={"catchip shift-" + shiftKind(t.code)} aria-pressed={brush === t.code} onClick={() => setBrush(t.code)}>{t.short}</button>
         ))}
-        <button type="button" className="catchip" aria-pressed={brush === null} onClick={() => setBrush(null)}>{de.shifts.clear}</button>
       </div>
       {error && <Notice>{error}</Notice>}
       <div className="month shiftmonth" role="grid" aria-label={title}>
@@ -116,9 +143,31 @@ export function Shifts() {
         })}
       </div>
 
+      <div className="actions" style={{ justifyContent: "flex-start", marginTop: 16 }}>
+        {q.data?.reader && <Button type="button" variant="ghost" onClick={() => fileRef.current?.click()}>{de.shifts.photo}</Button>}
+        {byDate.size > 0 && <Button type="button" variant="ghost" onClick={() => setAskClear(true)}>{de.shifts.clearMonth}</Button>}
+      </div>
+      {ask && (
+        <Dialog open title={de.shifts.dayTitle(new Date(ask.date + "T12:00:00").toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long" }), shiftTag(ask, types))} onClose={() => setAsk(null)}>
+          <div className="toolist">
+            {ask.code !== brush && <Button type="button" onClick={() => { put(ask.date, brush); setAsk(null); }}>{de.shifts.changeTo(brushShort)}</Button>}
+            <Button type="button" variant="danger" onClick={() => { put(ask.date, null); setAsk(null); }}>{de.shifts.remove}</Button>
+            <Button type="button" variant="ghost" onClick={() => setAsk(null)}>{de.members.cancel}</Button>
+          </div>
+        </Dialog>
+      )}
+      {askClear && (
+        <Dialog open title={de.shifts.clearAsk(whoName, title)} onClose={() => setAskClear(false)}>
+          <p>{de.shifts.clearHint}</p>
+          <div className="actions">
+            <Button type="button" variant="ghost" onClick={() => setAskClear(false)}>{de.members.cancel}</Button>
+            <Button type="button" variant="danger" onClick={() => { setAskClear(false); void save([...byDate.keys()].map((date) => ({ date, code: null }))); }}>{de.shifts.clearMonth}</Button>
+          </div>
+        </Dialog>
+      )}
+
       {q.data?.reader && (
-        <div className="actions" style={{ justifyContent: "flex-start", marginTop: 16 }}>
-          <Button type="button" variant="ghost" onClick={() => fileRef.current?.click()}>{de.shifts.photo}</Button>
+        <div hidden>
           <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
         </div>
       )}
@@ -206,6 +255,7 @@ function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageEl
       <p className="lead">{step < 2 ? de.shifts.markHint : de.shifts.markedHint}</p>
       <div className="cropwrap" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <img src={img.src} alt="" draggable={false} />
+        {step < 2 && <div className={"cropnow " + (step === 0 ? "days" : "row")}>{step === 0 ? de.shifts.nowDays : de.shifts.nowRow}</div>}
         {boxes.map((b, i) => box(b, "b" + i, i === 0 ? "days" : "row"))}
         {draft && box(draft, "d", step === 0 ? "days" : "row")}
       </div>

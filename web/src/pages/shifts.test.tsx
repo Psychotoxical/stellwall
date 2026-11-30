@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { alex, fakeApi, renderAt, sam } from "../test-utils.tsx";
 import { de } from "../text/de.ts";
 import { shiftTag } from "./Shifts.tsx";
@@ -24,13 +24,33 @@ function base(days: unknown[] = [], reader = false) {
 }
 
 describe("duty plan", () => {
-  it("a tapped day gets the chosen shift, tapped again it goes", async () => {
+  it("an empty day gets the chosen shift at once, for the person chosen above", async () => {
+    const calls = fakeApi(base());
+    renderAt("/kalender/dienstplan");
+    fireEvent.click(await screen.findByRole("radio", { name: /Alex/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Spät 13–16" }));
+    fireEvent.click(await screen.findByRole("button", { name: `3. ${de.shifts.none}` }));
+    await waitFor(() => expect(calls.find((c) => c.key === "PUT /api/shifts")?.body).toEqual({ memberId: "a1", days: [{ date: expect.stringMatching(/-03$/), code: "S2" }] }));
+  });
+
+  it("a day with a shift asks before it changes or goes", async () => {
     const calls = fakeApi(base([{ date: "2026-12-02", code: "S2" }]));
     renderAt("/kalender/dienstplan");
-    fireEvent.click(await screen.findByRole("button", { name: "Spät 13–16" }));
-    const second = await screen.findByRole("button", { name: /^2\. 13–16$/ });
-    fireEvent.click(second);
-    await waitFor(() => expect(calls.find((c) => c.key === "PUT /api/shifts")?.body).toEqual({ days: [{ date: expect.stringMatching(/-02$/), code: null }] }));
+    fireEvent.click(await screen.findByRole("button", { name: /^2\. 13–16$/ }));
+    expect(calls.some((c) => c.key === "PUT /api/shifts")).toBe(false);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de.shifts.changeTo("Früh 6–13") }));
+    await waitFor(() => expect(calls.find((c) => c.key === "PUT /api/shifts")?.body).toEqual({ memberId: "s1", days: [{ date: "2026-12-02", code: "F1" }] }));
+  });
+
+  it("a month is emptied only after asking", async () => {
+    const calls = fakeApi(base([{ date: "2026-12-02", code: "S2" }, { date: "2026-12-05", code: "u" }]));
+    renderAt("/kalender/dienstplan");
+    fireEvent.click(await screen.findByRole("button", { name: de.shifts.clearMonth }));
+    expect(calls.some((c) => c.key === "PUT /api/shifts")).toBe(false);
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: de.shifts.clearMonth }));
+    await waitFor(() => expect((calls.find((c) => c.key === "PUT /api/shifts")?.body as { days: unknown[] }).days).toEqual([{ date: "2026-12-02", code: null }, { date: "2026-12-05", code: null }]));
   });
 
   it("the photo button shows only when the server can read photos", async () => {

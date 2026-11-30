@@ -491,6 +491,9 @@ body:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textar
 .cropwrap img { display: block; width: 100%; height: auto; pointer-events: none; }
 .cropbox { position: absolute; border: 3px solid var(--primary); background: color-mix(in oklch, var(--primary) 15%, transparent); border-radius: 4px; }
 .cropbox.row { border-color: var(--change); background: color-mix(in oklch, var(--change) 20%, transparent); }
+.cropnow { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 12px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.cropnow.days { background: var(--primary); color: var(--primary-ink); }
+.cropnow.row { background: var(--change); color: var(--change-ink); }
 .cropname { position: absolute; left: -3px; bottom: 100%; font-size: 12px; font-weight: 800; padding: 1px 6px; border-radius: 4px 4px 0 0; background: var(--primary); color: var(--primary-ink); white-space: nowrap; }
 .cropbox.row .cropname { background: var(--change); color: var(--change-ink); }
 .cropsteps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
