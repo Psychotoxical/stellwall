@@ -184,6 +184,8 @@ export const events = pgTable(
     importUid: text("import_uid"),
     importOwner: uuid("import_owner").references(() => members.id),
     reminders: jsonb("reminders").notNull().default([]),
+    /** Set for a shift of the duty plan: its type's code; the planner owns these events. */
+    shift: text("shift"),
   },
   (t) => [uniqueIndex("events_import").on(t.importOwner, t.importUid)],
 );
