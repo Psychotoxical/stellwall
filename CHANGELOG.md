@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Fixed
+
+- Duty plan photo (web): the two steps show which one is next and which are done, each box is labelled ("Tage", "Deine Zeile"), and the page says what is still missing before "Lesen" works.
+
 ## [0.1.19] - 2026-11-30
 
 ### Added

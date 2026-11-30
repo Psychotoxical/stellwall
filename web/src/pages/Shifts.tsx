@@ -187,11 +187,22 @@ function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageEl
   };
 
   const box = (r: Rect, k: string, cls: string) => (
-    <div key={k} className={"cropbox " + cls} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }} />
+    <div key={k} className={"cropbox " + cls} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}>
+      <span className="cropname">{cls === "days" ? de.shifts.boxDays : de.shifts.boxRow}</span>
+    </div>
   );
+  // The two steps in the order they are done: done ones ticked, the next one stands out.
+  const steps = [de.shifts.markDays, de.shifts.markRow];
   return (
     <section className="shiftphoto" aria-label={de.shifts.photo}>
-      <h3>{step === 0 ? de.shifts.markDays : step === 1 ? de.shifts.markRow : de.shifts.marked}</h3>
+      <ol className="cropsteps">
+        {steps.map((t, i) => (
+          <li key={t} className={i < step ? "done" : i === step ? "now" : undefined} aria-current={i === step ? "step" : undefined}>
+            <span className="mark" aria-hidden="true">{i < step ? "✓" : i + 1}</span>
+            {t}
+          </li>
+        ))}
+      </ol>
       <p className="lead">{step < 2 ? de.shifts.markHint : de.shifts.markedHint}</p>
       <div className="cropwrap" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         <img src={img.src} alt="" draggable={false} />
@@ -203,6 +214,7 @@ function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageEl
         <Button type="button" variant="ghost" onClick={onCancel}>{de.members.cancel}</Button>
         <Button type="button" disabled={step < 2 || busy} onClick={() => void read()}>{busy ? de.shifts.reading : de.shifts.read}</Button>
       </div>
+      {step < 2 && <p className="cropneed">{step === 0 ? de.shifts.needDays : de.shifts.needRow}</p>}
     </section>
   );
 }
