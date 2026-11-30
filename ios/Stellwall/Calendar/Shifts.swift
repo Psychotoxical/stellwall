@@ -328,12 +328,12 @@ struct ShiftsView: View {
                         }
                     }
                 } else {
-                    WrapLayout(spacing: 8) {
+                    VStack(spacing: 8) {
                         if model.reader, VNDocumentCameraViewController.isSupported { GhostButton(ShiftText.photo) { scanning = true } }
                         if model.reader {
                         PhotosPicker(selection: $pick, matching: .images) {
                             Text(ShiftText.fromPhotos).font(.swLabel).foregroundStyle(p.ink.color)
-                                .padding(.horizontal, 16).frame(minHeight: 48)
+                                .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 48)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.rule.color, lineWidth: 1.5))
                         }
                         }
