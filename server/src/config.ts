@@ -13,6 +13,10 @@ export type Config = {
   docsDir: string | null;
   /** The 32-byte document key; without it documents are off. */
   docsKeyFile: string | null;
+  /** OpenAI API key for reading photos of duty plans; without it the photo reader is off. */
+  openaiKeyFile?: string | null;
+  /** The vision model that reads them. */
+  openaiModel?: string;
 };
 
 function required(env: Record<string, string | undefined>, name: string): string {
@@ -33,5 +37,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     firebaseAccountFile: env.FIREBASE_ACCOUNT_FILE ?? null,
     docsDir: env.DOCS_DIR || "/data/documents",
     docsKeyFile: env.DOCS_KEY_FILE || null,
+    openaiKeyFile: env.OPENAI_KEY_FILE || null,
+    openaiModel: env.OPENAI_MODEL || "gpt-6.2-astra",
   };
 }

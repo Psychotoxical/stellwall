@@ -52,7 +52,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [sofia_sans.ttf, sofia_sans_condensed.ttf, fredoka.ttf]
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Zum Scannen von Dokumenten.
+        NSCameraUsageDescription: Zum Scannen von Dokumenten und Dienstplänen.
         UIBackgroundModes: [remote-notification]
         FirebaseAppDelegateProxyEnabled: true
   StellwallTests:

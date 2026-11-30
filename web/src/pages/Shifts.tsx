@@ -1,0 +1,261 @@
+import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, ApiError } from "../api.ts";
+import { Button, Notice } from "../components/ui.tsx";
+import { de } from "../text/de.ts";
+import { Header } from "./Home.tsx";
+
+type ShiftType = { code: string; label: string; short: string; start: string | null; end: string | null };
+type ShiftDay = { date: string; code: string; start?: string; end?: string };
+type ShiftsDto = { types: ShiftType[]; days: ShiftDay[]; reader: boolean };
+type Rect = { x: number; y: number; w: number; h: number };
+
+const OTHER = "dienst";
+const pad = (n: number) => String(n).padStart(2, "0");
+const monthOf = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+const shiftMonth = (m: string, by: number) => {
+  const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)) - 1 + by, 1);
+  return monthOf(d);
+};
+const hm = (t: string) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}:${t.slice(3)}`);
+
+/** The colour family of a shift: early, late, school or a day off. */
+export function shiftKind(code: string): "early" | "late" | "school" | "off" | "other" {
+  if (code.startsWith("F")) return "early";
+  if (code.startsWith("S")) return "late";
+  if (code === "hq") return "school";
+  if (code === OTHER) return "other";
+  return "off";
+}
+
+/** What a day cell shows: "6–13", "Schule", "frei", "Urlaub". */
+export function shiftTag(d: ShiftDay, types: ShiftType[]): string {
+  const t = types.find((x) => x.code === d.code);
+  const start = t?.start ?? d.start;
+  const end = t?.end ?? d.end;
+  if (d.code === "hq") return de.shifts.school;
+  if (start && end) return `${hm(start)}–${hm(end)}`;
+  if (d.code === "u") return de.shifts.holiday;
+  return de.shifts.off;
+}
+
+/** The duty plan: pick a shift, tap the days; or read a photo of the printed plan. */
+export function Shifts() {
+  const qc = useQueryClient();
+  const [month, setMonth] = useState(() => monthOf(new Date(Date.now() + 5 * 86_400_000)));
+  const q = useQuery({ queryKey: ["shifts", month], queryFn: () => api<ShiftsDto>(`/api/shifts?month=${month}`) });
+  const [brush, setBrush] = useState<string | null>("F1");
+  const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<HTMLImageElement | null>(null);
+  const [found, setFound] = useState<ShiftDay[] | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const types = q.data?.types ?? [];
+  const byDate = useMemo(() => new Map((q.data?.days ?? []).map((d) => [d.date, d])), [q.data]);
+
+  const save = async (days: { date: string; code: string | null; start?: string; end?: string }[]) => {
+    setError(null);
+    try {
+      await api("/api/shifts", { method: "PUT", body: { days } });
+    } catch {
+      setError(de.errors.generic);
+    }
+    await qc.invalidateQueries({ queryKey: ["shifts", month] });
+    await qc.invalidateQueries({ queryKey: ["calendar"] });
+  };
+
+  // A tap gives the day the chosen shift; the same shift again, or "Leeren", takes it away.
+  const tap = (date: string) => {
+    const now = byDate.get(date);
+    const code = brush === null || now?.code === brush ? null : brush;
+    qc.setQueryData<ShiftsDto>(["shifts", month], (old) => old && { ...old, days: [...old.days.filter((d) => d.date !== date), ...(code ? [{ date, code }] : [])] });
+    void save([{ date, code }]);
+  };
+
+  const first = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1);
+  const lead = (first.getDay() + 6) % 7;
+  const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+  const title = first.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
+
+  const pick = (f: File | undefined) => {
+    if (!f) return;
+    const img = new Image();
+    img.onload = () => setPhoto(img);
+    img.src = URL.createObjectURL(f);
+  };
+
+  return (
+    <div className="shop">
+      <Header sub={de.calendar.page} title={de.shifts.page} />
+      <div className="caltop">
+        <h2 className="shiftmonthname">{title}</h2>
+        <span className="calnav">
+          <button type="button" className="iconbtn" aria-label={de.calendar.prev} onClick={() => setMonth(shiftMonth(month, -1))}>‹</button>
+          <button type="button" className="iconbtn" aria-label={de.calendar.next} onClick={() => setMonth(shiftMonth(month, 1))}>›</button>
+        </span>
+      </div>
+      <p className="lead">{de.shifts.lead}</p>
+      <div className="catchips" role="group" aria-label={de.shifts.pick}>
+        {types.map((t) => (
+          <button key={t.code} type="button" className={"catchip shift-" + shiftKind(t.code)} aria-pressed={brush === t.code} onClick={() => setBrush(t.code)}>{t.short}</button>
+        ))}
+        <button type="button" className="catchip" aria-pressed={brush === null} onClick={() => setBrush(null)}>{de.shifts.clear}</button>
+      </div>
+      {error && <Notice>{error}</Notice>}
+      <div className="month shiftmonth" role="grid" aria-label={title}>
+        {de.calendar.weekdays.map((w) => <div key={w} className="wdh">{w}</div>)}
+        {Array.from({ length: lead }, (_, i) => <div key={"e" + i} />)}
+        {Array.from({ length: count }, (_, i) => {
+          const date = `${month}-${pad(i + 1)}`;
+          const s = byDate.get(date);
+          return (
+            <button key={date} type="button" className={"mcell shiftcell" + (s ? " shift-" + shiftKind(s.code) : "")} onClick={() => tap(date)} aria-label={`${i + 1}. ${s ? shiftTag(s, types) : de.shifts.none}`}>
+              <span className="num">{i + 1}</span>
+              <span className="stag">{s ? shiftTag(s, types) : ""}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {q.data?.reader && (
+        <div className="actions" style={{ justifyContent: "flex-start", marginTop: 16 }}>
+          <Button type="button" variant="ghost" onClick={() => fileRef.current?.click()}>{de.shifts.photo}</Button>
+          <input ref={fileRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+        </div>
+      )}
+
+      {photo && !found && (
+        <PhotoStep
+          img={photo}
+          month={month}
+          onCancel={() => setPhoto(null)}
+          onRead={(days) => setFound(days)}
+          onError={(msg) => { setPhoto(null); setError(msg); }}
+        />
+      )}
+      {found && (
+        <FoundStep
+          days={found}
+          types={types}
+          onCancel={() => { setFound(null); setPhoto(null); }}
+          onSave={async (days) => { await save(days); setFound(null); setPhoto(null); }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Two boxes on the photo: the row with the days, then one's own row. Only these go to the reader. */
+function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageElement; month: string; onCancel: () => void; onRead: (d: ShiftDay[]) => void; onError: (m: string) => void }) {
+  const [boxes, setBoxes] = useState<Rect[]>([]);
+  const [draft, setDraft] = useState<Rect | null>(null);
+  const [busy, setBusy] = useState(false);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const step = boxes.length;
+
+  const at = (e: RPointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
+  };
+  const down = (e: RPointerEvent<HTMLDivElement>) => {
+    if (step >= 2) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    start.current = at(e);
+    setDraft({ ...start.current, w: 0, h: 0 });
+  };
+  const move = (e: RPointerEvent<HTMLDivElement>) => {
+    if (!start.current) return;
+    const p = at(e);
+    setDraft({ x: Math.min(p.x, start.current.x), y: Math.min(p.y, start.current.y), w: Math.abs(p.x - start.current.x), h: Math.abs(p.y - start.current.y) });
+  };
+  const up = () => {
+    if (draft && draft.w > 0.02 && draft.h > 0.005) setBoxes((b) => [...b, draft]);
+    start.current = null;
+    setDraft(null);
+  };
+
+  const read = async () => {
+    setBusy(true);
+    try {
+      const data = stack(img, boxes);
+      const r = await api<{ days: ShiftDay[] }>("/api/shifts/read", { method: "POST", body: { month, image: { data, type: "image/jpeg" } } });
+      onRead(r.days);
+    } catch (e) {
+      onError(e instanceof ApiError && e.status === 503 ? de.shifts.noReader : de.shifts.readFailed);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const box = (r: Rect, k: string, cls: string) => (
+    <div key={k} className={"cropbox " + cls} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }} />
+  );
+  return (
+    <section className="shiftphoto" aria-label={de.shifts.photo}>
+      <h3>{step === 0 ? de.shifts.markDays : step === 1 ? de.shifts.markRow : de.shifts.marked}</h3>
+      <p className="lead">{step < 2 ? de.shifts.markHint : de.shifts.markedHint}</p>
+      <div className="cropwrap" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <img src={img.src} alt="" draggable={false} />
+        {boxes.map((b, i) => box(b, "b" + i, i === 0 ? "days" : "row"))}
+        {draft && box(draft, "d", step === 0 ? "days" : "row")}
+      </div>
+      <div className="actions" style={{ justifyContent: "flex-start" }}>
+        {step > 0 && <Button type="button" variant="ghost" onClick={() => setBoxes((b) => b.slice(0, -1))}>{de.shifts.again}</Button>}
+        <Button type="button" variant="ghost" onClick={onCancel}>{de.members.cancel}</Button>
+        <Button type="button" disabled={step < 2 || busy} onClick={() => void read()}>{busy ? de.shifts.reading : de.shifts.read}</Button>
+      </div>
+    </section>
+  );
+}
+
+/** The two marked bands, one under the other, as a JPEG: the days on top, the row below. */
+function stack(img: HTMLImageElement, boxes: Rect[]): string {
+  const W = img.naturalWidth;
+  const H = img.naturalHeight;
+  const parts = boxes.map((b) => ({ sx: b.x * W, sy: b.y * H, sw: b.w * W, sh: b.h * H }));
+  const width = Math.max(...parts.map((p) => p.sw));
+  const scale = Math.min(1, 2400 / width);
+  const c = document.createElement("canvas");
+  c.width = Math.round(width * scale);
+  c.height = Math.round(parts.reduce((s, p) => s + p.sh, 0) * scale);
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  let y = 0;
+  for (const p of parts) {
+    g.drawImage(img, p.sx, p.sy, p.sw, p.sh, 0, y, p.sw * scale, p.sh * scale);
+    y += p.sh * scale;
+  }
+  return c.toDataURL("image/jpeg", 0.9).split(",")[1]!;
+}
+
+/** What the photo gave, to check: each day can be changed or left out before it is saved. */
+function FoundStep({ days, types, onCancel, onSave }: { days: ShiftDay[]; types: ShiftType[]; onCancel: () => void; onSave: (d: ShiftDay[]) => Promise<void> }) {
+  const [rows, setRows] = useState(days.map((d) => ({ ...d, keep: true })));
+  const label = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" });
+  return (
+    <section className="shiftphoto" aria-label={de.shifts.found}>
+      <h3>{de.shifts.found}</h3>
+      {rows.length === 0 ? <p className="lead">{de.shifts.foundNone}</p> : <p className="lead">{de.shifts.foundHint}</p>}
+      <ul className="learned">
+        {rows.map((r, i) => (
+          <li key={r.date}>
+            <input type="checkbox" checked={r.keep} aria-label={de.shifts.keep(label(r.date))} onChange={() => setRows((all) => all.map((x, j) => (j === i ? { ...x, keep: !x.keep } : x)))} />
+            <span className="n">{label(r.date)}</span>
+            <select
+              aria-label={de.shifts.shiftOf(label(r.date))}
+              value={r.code}
+              onChange={(e) => setRows((all) => all.map((x, j) => (j === i ? { date: x.date, keep: x.keep, code: e.target.value } : x)))}
+            >
+              {r.code === OTHER && <option value={OTHER}>{`${de.shifts.other} ${hm(r.start!)}–${hm(r.end!)}`}</option>}
+              {types.map((t) => <option key={t.code} value={t.code}>{t.short}</option>)}
+            </select>
+          </li>
+        ))}
+      </ul>
+      <div className="actions" style={{ justifyContent: "flex-start" }}>
+        <Button type="button" variant="ghost" onClick={onCancel}>{de.members.cancel}</Button>
+        <Button type="button" disabled={!rows.some((r) => r.keep)} onClick={() => void onSave(rows.filter((r) => r.keep).map(({ keep: _keep, ...d }) => d))}>{de.shifts.take}</Button>
+      </div>
+    </section>
+  );
+}

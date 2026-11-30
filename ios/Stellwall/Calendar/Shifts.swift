@@ -1,0 +1,490 @@
+import SwiftUI
+import PhotosUI
+import VisionKit
+import UIKit
+
+struct ShiftType: Codable, Equatable, Identifiable {
+    let code: String
+    let label: String
+    let short: String
+    var start: String? = nil
+    var end: String? = nil
+    var id: String { code }
+}
+
+/** One day of the plan; a shift at other times ("dienst") keeps its own times. */
+struct ShiftDay: Codable, Equatable, Identifiable {
+    let date: String
+    var code: String
+    var start: String? = nil
+    var end: String? = nil
+    var id: String { date }
+}
+
+struct ShiftsState: Codable, Equatable {
+    let types: [ShiftType]
+    let days: [ShiftDay]
+    var reader: Bool = false
+}
+
+struct ShiftDays: Codable, Equatable { let days: [ShiftDay] }
+
+/** A day to save; code nil takes the shift away, and is sent as null. */
+struct ShiftChange: Encodable, Equatable {
+    let date: String
+    let code: String?
+    var start: String? = nil
+    var end: String? = nil
+
+    enum CodingKeys: String, CodingKey { case date, code, start, end }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(date, forKey: .date)
+        try c.encode(code, forKey: .code)
+        try c.encodeIfPresent(start, forKey: .start)
+        try c.encodeIfPresent(end, forKey: .end)
+    }
+}
+
+protocol ShiftsAPI {
+    func shifts(month: String) async throws -> ShiftsState
+    func saveShifts(_ days: [ShiftChange]) async throws -> ShiftDays
+    /** [jpeg] is the two marked bands, the days above the row. */
+    func readShifts(month: String, jpeg: Data) async throws -> ShiftDays
+}
+
+extension APIClient: ShiftsAPI {
+    func shifts(month: String) async throws -> ShiftsState { try await json(ShiftsState.self, "GET", "api/shifts", query: [("month", month)]) }
+    func saveShifts(_ days: [ShiftChange]) async throws -> ShiftDays {
+        struct Body: Encodable { let days: [ShiftChange] }
+        return try await json(ShiftDays.self, "PUT", "api/shifts", body: Body(days: days))
+    }
+    func readShifts(month: String, jpeg: Data) async throws -> ShiftDays {
+        struct Photo: Encodable { let data: String; let type: String }
+        struct Body: Encodable { let month: String; let image: Photo }
+        return try await json(ShiftDays.self, "POST", "api/shifts/read", body: Body(month: month, image: Photo(data: jpeg.base64EncodedString(), type: "image/jpeg")))
+    }
+}
+
+enum ShiftText {
+    static let page = "Dienstplan"
+    static let lead = "Dienst oben wählen, dann die Tage antippen. Nochmal tippen nimmt ihn wieder weg. Alle sehen die Dienste im Kalender."
+    static let clear = "Leeren"
+    static let none = "kein Dienst"
+    static let school = "Schule"
+    static let holiday = "Urlaub"
+    static let off = "frei"
+    static let other = "Dienst"
+    static let photo = "Dienstplan fotografieren"
+    static let fromPhotos = "Foto aus der Mediathek"
+    static let markDays = "1. Zeile mit den Tagen markieren"
+    static let markRow = "2. Deine Zeile markieren"
+    static let marked = "Beide Zeilen markiert"
+    static let markHint = "Mit dem Finger einen Rahmen ziehen, von Tag 1 bis zum letzten Tag. Namen links nicht mit einrahmen."
+    static let markedHint = "Nur diese beiden Streifen werden gelesen, der Rest des Fotos bleibt auf dem iPhone."
+    static let again = "Letzten Rahmen neu"
+    static let read = "Lesen"
+    static let reading = "Wird gelesen …"
+    static let found = "Erkannte Dienste"
+    static let foundHint = "Bitte prüfen: Dienst ändern oder Haken entfernen, dann übernehmen."
+    static let foundNone = "Auf dem Foto wurden keine Dienste erkannt. Rahmen enger ziehen oder ein schärferes Foto nehmen."
+    static let take = "Übernehmen"
+    static let cancel = "Abbrechen"
+    static let noReader = "Das Lesen von Fotos ist auf dem Server nicht eingerichtet."
+    static let readFailed = "Das Foto konnte nicht gelesen werden. Bitte noch einmal versuchen."
+    static let generic = "Das hat nicht geklappt. Bitte noch einmal versuchen."
+    static func keep(_ day: String) -> String { "\(day) übernehmen" }
+    static func shiftOf(_ day: String) -> String { "Dienst am \(day)" }
+
+    private static func hm(_ t: String) -> String {
+        let h = Int(t.prefix(2)) ?? 0
+        return t.hasSuffix(":00") ? "\(h)" : "\(h):\(t.suffix(2))"
+    }
+
+    /** What a day cell shows: "6–13", "Schule", "frei", "Urlaub". */
+    static func tag(_ d: ShiftDay, _ types: [ShiftType]) -> String {
+        let t = types.first { $0.code == d.code }
+        if d.code == "hq" { return school }
+        if let s = t?.start ?? d.start, let e = t?.end ?? d.end { return "\(hm(s))–\(hm(e))" }
+        return d.code == "u" ? holiday : off
+    }
+
+    static func option(_ d: ShiftDay, _ types: [ShiftType]) -> String { types.first { $0.code == d.code }?.short ?? "\(other) \(tag(d, types))" }
+}
+
+enum ShiftKind { case early, late, school, off, other }
+
+func shiftKind(_ code: String) -> ShiftKind {
+    if code.hasPrefix("F") { return .early }
+    if code.hasPrefix("S") { return .late }
+    if code == "hq" { return .school }
+    if code == "dienst" { return .other }
+    return .off
+}
+
+func kindColor(_ k: ShiftKind) -> Color {
+    switch k {
+    case .early: PersonColors.of("person-sky").color
+    case .late: PersonColors.of("person-peach").color
+    case .school: PersonColors.of("person-lilac").color
+    case .off: PersonColors.of("person-mint").color
+    case .other: Color(white: 0.9)
+    }
+}
+
+/** A marked box on the photo, in shares of its width and height. */
+struct Band: Equatable {
+    var x, y, w, h: CGFloat
+}
+
+/** The two marked bands, one under the other, as a JPEG: the days on top, the row below. */
+func stackBands(_ photo: UIImage, _ bands: [Band]) -> Data? {
+    guard let cg = photo.normalized().cgImage else { return nil }
+    let W = CGFloat(cg.width), H = CGFloat(cg.height)
+    let parts = bands.map { CGRect(x: $0.x * W, y: $0.y * H, width: $0.w * W, height: $0.h * H).integral }
+    guard let width = parts.map(\.width).max(), width > 0 else { return nil }
+    let scale = min(1, 2400 / width)
+    let size = CGSize(width: width * scale, height: parts.reduce(0) { $0 + $1.height } * scale)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+        UIColor.white.setFill()
+        ctx.fill(CGRect(origin: .zero, size: size))
+        var y: CGFloat = 0
+        for r in parts {
+            guard let piece = cg.cropping(to: r) else { continue }
+            UIImage(cgImage: piece).draw(in: CGRect(x: 0, y: y, width: r.width * scale, height: r.height * scale))
+            y += r.height * scale
+        }
+    }
+    return image.jpegData(compressionQuality: 0.9)
+}
+
+private extension UIImage {
+    /** The picture drawn upright, so crop boxes match what the person sees. */
+    func normalized() -> UIImage {
+        if imageOrientation == .up { return self }
+        return UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = scale; return f }()).image { _ in draw(at: .zero) }
+    }
+}
+
+/** The duty plan page: pick a shift, tap days; or read a photo and check what it gave. */
+@MainActor
+@Observable
+final class ShiftsModel {
+    private(set) var month: Day
+    private(set) var types: [ShiftType] = []
+    private(set) var days: [String: ShiftDay] = [:]
+    private(set) var reader = false
+    var brush: String? = "F1"
+    var error: String?
+    private(set) var reading = false
+    var found: [ShiftDay]?
+    private let api: ShiftsAPI
+
+    init(api: ShiftsAPI, today: Day = Day.today()) {
+        self.api = api
+        let soon = today.plus(days: 5)
+        month = Day(soon.year, soon.month, 1)
+    }
+
+    var key: String { String(format: "%04d-%02d", month.year, month.month) }
+
+    func load() async {
+        do {
+            let s = try await api.shifts(month: key)
+            types = s.types
+            days = Dictionary(uniqueKeysWithValues: s.days.map { ($0.date, $0) })
+            reader = s.reader
+        } catch {
+            self.error = ShiftText.generic
+        }
+    }
+
+    func step(_ by: Int) async {
+        let m = month.month - 1 + by
+        month = Day(month.year + Int(floor(Double(m) / 12)), ((m % 12) + 12) % 12 + 1, 1)
+        days = [:]
+        await load()
+    }
+
+    /** The chosen shift on the day; the same one again, or "Leeren", takes it away. Shown at once. */
+    func tap(_ date: String) async {
+        let code: String? = (brush == nil || days[date]?.code == brush) ? nil : brush
+        error = nil
+        if let code { days[date] = ShiftDay(date: date, code: code) } else { days[date] = nil }
+        await save([ShiftChange(date: date, code: code)])
+    }
+
+    private func save(_ changes: [ShiftChange]) async {
+        do { _ = try await api.saveShifts(changes) } catch { self.error = ShiftText.generic }
+        await load()
+    }
+
+    func read(_ jpeg: Data) async {
+        reading = true
+        error = nil
+        defer { reading = false }
+        do {
+            found = try await api.readShifts(month: key, jpeg: jpeg).days
+        } catch let e as APIError where e.status == 503 {
+            error = ShiftText.noReader
+        } catch {
+            self.error = ShiftText.readFailed
+        }
+    }
+
+    func takeFound(_ keep: [ShiftDay]) async {
+        found = nil
+        if !keep.isEmpty { await save(keep.map { ShiftChange(date: $0.date, code: $0.code, start: $0.start, end: $0.end) }) }
+    }
+}
+
+struct ShiftsView: View {
+    let model: ShiftsModel
+    let onBack: () -> Void
+    @State private var photo: UIImage?
+    @State private var scanning = false
+    @State private var pick: PhotosPickerItem?
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                BackLink(parent: CalText.page, action: onBack)
+                PageHead(title: ShiftText.page, sub: CalText.page)
+                HStack {
+                    Text(monthTitle).font(Fonts.title(21, style: .title3)).foregroundStyle(p.ink.color).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { Task { await model.step(-1) } } label: { Image(systemName: "chevron.left").frame(width: 44, height: 44) }.accessibilityLabel(CalText.prev)
+                    Button { Task { await model.step(1) } } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel(CalText.next)
+                }
+                .foregroundStyle(p.ink.color)
+                Text(ShiftText.lead).font(.swSmall).foregroundStyle(p.inkSoft.color)
+                WrapLayout(spacing: 8) {
+                    ForEach(model.types) { t in brush(t.short, on: model.brush == t.code, color: kindColor(shiftKind(t.code))) { model.brush = t.code } }
+                    brush(ShiftText.clear, on: model.brush == nil, color: p.surface.color) { model.brush = nil }
+                }
+                if let e = model.error { Notice(e) }
+                grid
+                if let found = model.found {
+                    FoundList(days: found, types: model.types, onCancel: { model.found = nil; photo = nil }) { keep in
+                        photo = nil
+                        Task { await model.takeFound(keep) }
+                    }
+                } else if let photo {
+                    CropView(photo: photo, reading: model.reading, onCancel: { self.photo = nil }) { bands in
+                        guard let jpeg = stackBands(photo, bands) else { return }
+                        Task {
+                            await model.read(jpeg)
+                            if model.found == nil { self.photo = nil }
+                        }
+                    }
+                } else if model.reader {
+                    WrapLayout(spacing: 8) {
+                        if VNDocumentCameraViewController.isSupported { GhostButton(ShiftText.photo) { scanning = true } }
+                        PhotosPicker(selection: $pick, matching: .images) {
+                            Text(ShiftText.fromPhotos).font(.swLabel).foregroundStyle(p.ink.color)
+                                .padding(.horizontal, 16).frame(minHeight: 48)
+                                .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.rule.color, lineWidth: 1.5))
+                        }
+                    }
+                    .padding(.top, 4)
+                }
+            }
+            .padding(16)
+        }
+        .background(p.ground.color.ignoresSafeArea())
+        .task { await model.load() }
+        .fullScreenCover(isPresented: $scanning) {
+            PageScanner { image in scanning = false; if let image { photo = image } }.ignoresSafeArea()
+        }
+        .onChange(of: pick) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let img = UIImage(data: data) { photo = img }
+                pick = nil
+            }
+        }
+    }
+
+    private var monthTitle: String {
+        let names = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"]
+        return "\(names[model.month.month - 1]) \(model.month.year)"
+    }
+
+    private func brush(_ t: String, on: Bool, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(t).font(.swLabel).foregroundStyle(on ? p.primaryInk.color : PersonColors.ink.color)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(on ? p.primary.color : color, in: Capsule())
+                .overlay(Capsule().stroke(on ? p.primary.color : p.rule.color))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var grid: some View {
+        let first = model.month
+        let lead = first.weekday - 1
+        let count = first.days(to: first.plus(months: 1))
+        let cols = Array(repeating: GridItem(.flexible(), spacing: 2), count: 7)
+        return LazyVGrid(columns: cols, spacing: 2) {
+            ForEach(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"], id: \.self) { Text($0).font(.swSmall).foregroundStyle(p.inkSoft.color) }
+            ForEach(0..<lead, id: \.self) { _ in Color.clear.frame(height: 56) }
+            ForEach(1...count, id: \.self) { n in
+                let date = String(format: "%@-%02d", model.key, n)
+                let d = model.days[date]
+                let tag = d.map { ShiftText.tag($0, model.types) }
+                Button { Task { await model.tap(date) } } label: {
+                    VStack(spacing: 3) {
+                        Text("\(n)").font(Fonts.title(17, style: .headline)).foregroundStyle((d != nil ? PersonColors.ink : p.ink).color)
+                        Text(tag ?? " ").font(.system(size: 10, weight: .bold)).foregroundStyle(PersonColors.ink.color).lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background(d.map { kindColor(shiftKind($0.code)) } ?? .clear, in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(n). \(tag ?? ShiftText.none)")
+            }
+        }
+        .padding(6)
+        .background(p.surface.color, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(p.rule.color))
+    }
+}
+
+/** Two boxes on the photo: the row with the days, then one's own row. Only these are sent. */
+private struct CropView: View {
+    let photo: UIImage
+    let reading: Bool
+    let onCancel: () -> Void
+    let onRead: ([Band]) -> Void
+    @State private var bands: [Band] = []
+    @State private var draft: Band?
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(bands.isEmpty ? ShiftText.markDays : bands.count == 1 ? ShiftText.markRow : ShiftText.marked).font(.swLabel).foregroundStyle(p.ink.color)
+            Text(bands.count < 2 ? ShiftText.markHint : ShiftText.markedHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
+            Image(uiImage: photo).resizable().scaledToFit()
+                .overlay {
+                    GeometryReader { g in
+                        ZStack(alignment: .topLeading) {
+                            ForEach(Array(bands.enumerated()), id: \.offset) { i, b in box(b, g.size, i == 0 ? p.primary.color : p.change.color) }
+                            if let draft { box(draft, g.size, bands.isEmpty ? p.primary.color : p.change.color) }
+                        }
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                        .contentShape(Rectangle())
+                        .gesture(
+                            DragGesture(minimumDistance: 4)
+                                .onChanged { v in
+                                    guard bands.count < 2 else { return }
+                                    let s = v.startLocation, e = v.location
+                                    draft = Band(x: max(0, min(s.x, e.x)) / g.size.width, y: max(0, min(s.y, e.y)) / g.size.height,
+                                                 w: min(g.size.width, abs(e.x - s.x)) / g.size.width, h: min(g.size.height, abs(e.y - s.y)) / g.size.height)
+                                }
+                                .onEnded { _ in
+                                    if let d = draft, d.w > 0.02, d.h > 0.005, bands.count < 2 {
+                                        bands.append(Band(x: d.x, y: d.y, w: min(d.w, 1 - d.x), h: min(d.h, 1 - d.y)))
+                                    }
+                                    draft = nil
+                                }
+                        )
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.rule.color))
+            WrapLayout(spacing: 8) {
+                if !bands.isEmpty { GhostButton(ShiftText.again) { bands.removeLast() } }
+                GhostButton(ShiftText.cancel, action: onCancel)
+                PrimaryButton(reading ? ShiftText.reading : ShiftText.read, enabled: bands.count == 2 && !reading) { onRead(bands) }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func box(_ b: Band, _ size: CGSize, _ c: Color) -> some View {
+        Rectangle().fill(c.opacity(0.18))
+            .overlay(Rectangle().stroke(c, lineWidth: 3))
+            .frame(width: b.w * size.width, height: b.h * size.height)
+            .offset(x: b.x * size.width, y: b.y * size.height)
+    }
+}
+
+/** What the photo gave, to check: each day can be changed or left out before it is saved. */
+struct FoundList: View {
+    let onCancel: () -> Void
+    let onTake: ([ShiftDay]) -> Void
+    let types: [ShiftType]
+    @State private var rows: [(day: ShiftDay, keep: Bool)]
+    @Environment(\.palette) private var p
+
+    init(days: [ShiftDay], types: [ShiftType], onCancel: @escaping () -> Void, onTake: @escaping ([ShiftDay]) -> Void) {
+        _rows = State(initialValue: days.map { ($0, true) })
+        self.types = types
+        self.onCancel = onCancel
+        self.onTake = onTake
+    }
+
+    private func label(_ d: String) -> String {
+        let parts = d.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return d }
+        let day = Day(parts[0], parts[1], parts[2])
+        return "\(["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"][day.weekday - 1]) \(parts[2]).\(parts[1])."
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(ShiftText.found).font(.swLabel).foregroundStyle(p.ink.color).accessibilityAddTraits(.isHeader)
+            Text(rows.isEmpty ? ShiftText.foundNone : ShiftText.foundHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
+            ForEach(rows.indices, id: \.self) { i in
+                if i > 0 { RowDivider() }
+                HStack {
+                    Button { rows[i].keep.toggle() } label: {
+                        Image(systemName: rows[i].keep ? "checkmark.square.fill" : "square").font(.system(size: 24)).foregroundStyle(p.primary.color).frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(ShiftText.keep(label(rows[i].day.date)))
+                    Text(label(rows[i].day.date)).font(.swBody).foregroundStyle(p.ink.color)
+                    Spacer()
+                    Menu {
+                        ForEach(types) { t in Button(t.short) { rows[i].day = ShiftDay(date: rows[i].day.date, code: t.code) } }
+                    } label: {
+                        Text(ShiftText.option(rows[i].day, types)).font(.swLabel).foregroundStyle(p.ink.color)
+                            .padding(.horizontal, 12).frame(minHeight: 40)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(p.rule.color, lineWidth: 1.5))
+                    }
+                    .accessibilityLabel(ShiftText.shiftOf(label(rows[i].day.date)))
+                }
+            }
+            WrapLayout(spacing: 8) {
+                GhostButton(ShiftText.cancel, action: onCancel)
+                PrimaryButton(ShiftText.take, enabled: rows.contains { $0.keep }) { onTake(rows.filter(\.keep).map(\.day)) }
+            }
+        }
+        .padding(.top, 8)
+    }
+}
+
+/** Apple's document scanner for one page, straightened; nil when cancelled. */
+struct PageScanner: UIViewControllerRepresentable {
+    let done: (UIImage?) -> Void
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
+    func makeUIViewController(context: Context) -> VNDocumentCameraViewController {
+        let vc = VNDocumentCameraViewController()
+        vc.delegate = context.coordinator
+        return vc
+    }
+    func updateUIViewController(_ vc: VNDocumentCameraViewController, context: Context) {}
+
+    final class Coordinator: NSObject, VNDocumentCameraViewControllerDelegate {
+        let done: (UIImage?) -> Void
+        init(done: @escaping (UIImage?) -> Void) { self.done = done }
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFinishWith scan: VNDocumentCameraScan) { done(scan.pageCount > 0 ? scan.imageOfPage(at: 0) : nil) }
+        func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) { done(nil) }
+        func documentCameraViewController(_ controller: VNDocumentCameraViewController, didFailWithError error: Error) { done(nil) }
+    }
+}

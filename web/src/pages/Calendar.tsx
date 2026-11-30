@@ -94,6 +94,7 @@ export function Calendar() {
       <div className="caltools">
         <Button onClick={() => setForm({ event: null })}>{de.calendar.new}</Button>
         <Link to="/kalender/geburtstage" className="pill"><Icon.Geburtstage className="ico" aria-hidden="true" />{de.calendar.birthdays}</Link>
+        <Link to="/kalender/dienstplan" className="pill"><Icon.Kalender className="ico" aria-hidden="true" />{de.shifts.link}</Link>
       </div>
       {error && <Notice>{error}</Notice>}
 

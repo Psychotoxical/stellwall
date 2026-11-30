@@ -5,13 +5,18 @@ struct CalendarView: View {
     let birthdays: BirthdaysModel
     var startDate: Day? = nil
     var openBirthdays = false
+    var shifts: ShiftsModel? = nil
     @State private var form: EventForm?
     @State private var showBirthdays = false
+    @State private var showShifts = false
     @Environment(\.palette) private var p
 
     var body: some View {
         Group {
-            if showBirthdays {
+            if showShifts, let shifts {
+                ShiftsView(model: shifts) { showShifts = false; Task { await model.load() } }
+                    .backSwipe { showShifts = false; Task { await model.load() } }
+            } else if showBirthdays {
                 BirthdaysView(model: birthdays) { showBirthdays = false }
                     .backSwipe { showBirthdays = false }
             } else {
@@ -49,6 +54,7 @@ struct CalendarView: View {
                     PrimaryButton(CalText.new) { form = model.newForm(model.view == .upcoming ? model.today : model.sel) }
                     GhostButton(CalText.birthdays) { showBirthdays = true }
                 }
+                if shifts != nil { GhostButton(ShiftText.page) { showShifts = true } }
                 if let e = model.error { Notice(e) }
                 switch model.view {
                 case .month:

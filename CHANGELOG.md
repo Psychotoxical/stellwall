@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Added
+
+- Duty plan (web, Android, iPhone): under Kalender → Dienstplan pick a shift and tap the days; everyone sees the shifts in the calendar. A photo of the printed plan can be read too: mark the row with the days and your own row, check the shifts it found, then save them. Reading photos needs an OpenAI key on the server.
+
 ## [0.1.18] - 2026-11-28
 
 ### Added

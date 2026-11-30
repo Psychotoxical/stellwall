@@ -476,6 +476,21 @@ body:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textar
 .docpreview img { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 
 /* Recipe categories: filter chips over the book, and the same chips to pick a recipe's categories. */
+.shiftmonthname { margin: 0; font-size: 21px; }
+.shiftmonth .shiftcell { min-height: 58px; gap: 3px; cursor: pointer; }
+.shiftcell .stag { font-size: 10.5px; font-weight: 700; line-height: 1.15; text-align: center; min-height: 12px; letter-spacing: -0.01em; white-space: nowrap; }
+.shiftcell.shift-early, .catchip.shift-early[aria-pressed="false"] { background: color-mix(in oklch, var(--person-sky) 55%, var(--surface)); }
+.shiftcell.shift-late, .catchip.shift-late[aria-pressed="false"] { background: color-mix(in oklch, var(--person-peach) 60%, var(--surface)); }
+.shiftcell.shift-school, .catchip.shift-school[aria-pressed="false"] { background: color-mix(in oklch, var(--person-lilac) 60%, var(--surface)); }
+.shiftcell.shift-off, .catchip.shift-off[aria-pressed="false"] { background: color-mix(in oklch, var(--person-mint) 55%, var(--surface)); }
+.shiftcell.shift-other { background: var(--field); }
+.shiftcell[class*="shift-"] .num, .shiftcell[class*="shift-"] .stag { color: var(--chip-ink); }
+.shiftphoto { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+.shiftphoto h3 { margin: 0; font-size: 18px; }
+.cropwrap { position: relative; touch-action: none; user-select: none; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
+.cropwrap img { display: block; width: 100%; height: auto; pointer-events: none; }
+.cropbox { position: absolute; border: 3px solid var(--primary); background: color-mix(in oklch, var(--primary) 15%, transparent); border-radius: 4px; }
+.cropbox.row { border-color: var(--change); background: color-mix(in oklch, var(--change) 20%, transparent); }
 .catchips { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 14px; }
 .catchip { min-height: 40px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .catchip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }

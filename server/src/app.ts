@@ -14,6 +14,8 @@ import { createHub, liveRoutes } from "./live/hub.ts";
 import { itemRoutes } from "./shopping/items.ts";
 import { boardRoutes } from "./board/routes.ts";
 import { todoRoutes } from "./todos/routes.ts";
+import { shiftRoutes, type ShiftReader } from "./calendar/shifts.ts";
+import { openAiReader } from "./calendar/openai.ts";
 import { challengeRoutes } from "./challenge/routes.ts";
 import { eventRoutes } from "./calendar/events.ts";
 import { birthdayRoutes } from "./calendar/birthdays.ts";
@@ -41,6 +43,8 @@ export type AppDeps = {
   timers?: boolean | undefined;
   /** Reads the text of documents; tests pass their own, without one and without timers there is none. */
   ocrRunner?: OcrRunner | undefined;
+  /** Reads photos of duty plans; tests pass their own, else OpenAI when a key file is set. */
+  shiftReader?: ShiftReader | undefined;
 };
 
 declare module "fastify" {
@@ -118,6 +122,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await todoRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
   await challengeRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone });
   await eventRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
+  const reader = deps.shiftReader ?? (await openAiReader(deps.config.openaiKeyFile ?? null, deps.config.openaiModel ?? "gpt-6.2-astra"));
+  await shiftRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify, reader });
   await birthdayRoutes(app, { db: deps.db, now, notify });
   await importRoutes(app, { db: deps.db, now, timeZone: deps.config.timeZone, notify });
   const mealie = createMealie(deps.db, deps.mealieTimeoutMs ?? 10_000);

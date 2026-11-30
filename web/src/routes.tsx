@@ -22,6 +22,7 @@ import { RecipeView } from "./pages/Recipe.tsx";
 import { Recipes } from "./pages/Recipes.tsx";
 import { Pantry } from "./pages/Pantry.tsx";
 import { MealieSettings } from "./pages/MealieSettings.tsx";
+import { Shifts } from "./pages/Shifts.tsx";
 import { ChallengeSettings } from "./pages/Challenge.tsx";
 import { Notifications } from "./pages/Notifications.tsx";
 import { useLive } from "./live.ts";
@@ -73,6 +74,7 @@ export const routes: RouteObject[] = [
       { path: "/kalender", element: <Calendar /> },
       { path: "/kalender/geburtstage", element: <Birthdays /> },
       { path: "/kalender/import", element: <Import /> },
+      { path: "/kalender/dienstplan", element: <Shifts /> },
       { path: "/essen", element: <Meals /> },
       { path: "/dokumente", element: <Documents /> },
       { path: "/dokumente/:id", element: <DocumentView /> },
