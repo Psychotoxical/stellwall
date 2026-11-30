@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const month = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
-const codes = [...SHIFT_TYPES.map((t) => t.code), OTHER_SHIFT] as [string, ...string[]];
+const codes: [string, ...string[]] = [OTHER_SHIFT, ...SHIFT_TYPES.map((t) => t.code)];
 const dayBody = z
   .object({ date, code: z.enum(codes).nullable(), start: time.optional(), end: time.optional() })
   .refine((d) => d.code !== OTHER_SHIFT || (d.start && d.end), "other times need both ends");
