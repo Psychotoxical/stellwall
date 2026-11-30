@@ -81,6 +81,7 @@ fun CalendarScreen(
     openDate: LocalDate? = null,
     openBirthdays: Boolean = false,
     webUrl: String? = null,
+    shifts: ShiftsModel? = null,
 ) {
     val s by model.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
@@ -90,6 +91,11 @@ fun CalendarScreen(
     LaunchedEffect(model, live) { live.collect { model.onLive(it) } }
     val zone = remember { ZoneId.systemDefault() }
 
+    var showShifts by rememberSaveable { mutableStateOf(false) }
+    if (showShifts && shifts != null) {
+        ShiftsScreen(shifts, onBack = { showShifts = false; scope.launch { model.load() } })
+        return
+    }
     if (showBirthdays) {
         BackHandler { showBirthdays = false }
         BirthdaysScreen(birthdays, onBack = { showBirthdays = false; scope.launch { model.load() } })
@@ -138,6 +144,17 @@ fun CalendarScreen(
             ) {
                 Icon(Icons.vector(Icons.CAKE), contentDescription = null, tint = p.ink, modifier = Modifier.size(20.dp))
                 Text(CalText.BIRTHDAYS, style = MaterialTheme.typography.labelLarge, color = p.ink)
+            }
+        }
+        if (shifts != null) {
+            Row(
+                Modifier.padding(bottom = 12.dp).heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.rule, RoundedCornerShape(14.dp))
+                    .clickable(role = Role.Button) { showShifts = true }.padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.vector(Icons.CALENDAR), contentDescription = null, tint = p.ink, modifier = Modifier.size(20.dp))
+                Text(ShiftText.PAGE, style = MaterialTheme.typography.labelLarge, color = p.ink)
             }
         }
         s.error?.let { Notice(it, Modifier.padding(bottom = 10.dp)) }
@@ -201,7 +218,7 @@ private fun Seg(text: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Chevron(left: Boolean, label: String, onClick: () -> Unit) {
+internal fun Chevron(left: Boolean, label: String, onClick: () -> Unit) {
     val p = LocalPalette.current
     IconButton(onClick = onClick, modifier = Modifier.size(44.dp).semantics { contentDescription = label }) {
         Text(if (left) "‹" else "›", style = MaterialTheme.typography.headlineMedium.copy(fontSize = 28.sp), color = p.ink)

@@ -24,6 +24,7 @@ struct AppShell: View {
     @State private var docs: DocumentsModel
     @State private var mine: TodayModel
     @State private var challenge: ChallengeModel
+    @State private var shifts: ShiftsModel
     @Environment(\.scenePhase) private var phase
     @Environment(\.palette) private var p
 
@@ -43,6 +44,7 @@ struct AppShell: View {
         _docs = State(initialValue: DocumentsModel(api: api, me: me))
         _mine = State(initialValue: TodayModel(todos: api, calendar: api, meals: api))
         _challenge = State(initialValue: ChallengeModel(api: api))
+        _shifts = State(initialValue: ShiftsModel(api: api))
     }
 
     func go(_ t: Target) {
@@ -112,7 +114,7 @@ struct AppShell: View {
             case .einkauf:
                 ShoppingView(model: shopping, listId: listId)
             case .kalender:
-                CalendarView(model: calendar, birthdays: birthdays, startDate: target?.date.map { Day($0) }, openBirthdays: target?.birthdays == true)
+                CalendarView(model: calendar, birthdays: birthdays, startDate: target?.date.map { Day($0) }, openBirthdays: target?.birthdays == true, shifts: shifts)
                     .id(target.map { "\($0.date?.timeIntervalSince1970 ?? 0)\($0.birthdays)" } ?? "")
             case .essen:
                 MealsArea(model: meals, cook: target?.cook) { id in go(Target(tab: .einkauf, listId: id)) }
