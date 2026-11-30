@@ -18,7 +18,7 @@ data class ShiftsState(val types: List<ShiftType>, val days: List<ShiftDay>, val
 data class ShiftChange(val date: String, val code: String?, val start: String? = null, val end: String? = null)
 
 @Serializable
-internal data class ShiftChanges(val days: List<ShiftChange>)
+internal data class ShiftChanges(val memberId: String?, val days: List<ShiftChange>)
 
 @Serializable
 data class ShiftDays(val days: List<ShiftDay>)
@@ -31,8 +31,10 @@ internal data class ShiftReadRequest(val month: String, val image: ShiftPhoto)
 
 /** The duty plan: one's own shifts per month, and reading a photo of the printed plan. */
 interface ShiftsApi {
-    suspend fun shifts(month: String): ShiftsState
-    suspend fun saveShifts(days: List<ShiftChange>): ShiftDays
+    suspend fun members(): List<Member>
+    /** [memberId]: whose plan; null is one's own. */
+    suspend fun shifts(month: String, memberId: String? = null): ShiftsState
+    suspend fun saveShifts(days: List<ShiftChange>, memberId: String? = null): ShiftDays
     /** [jpeg] is the two marked bands, the days above the row. */
     suspend fun readShifts(month: String, jpeg: ByteArray): ShiftDays
 }

@@ -47,17 +47,19 @@ struct ShiftChange: Encodable, Equatable {
 }
 
 protocol ShiftsAPI {
-    func shifts(month: String) async throws -> ShiftsState
-    func saveShifts(_ days: [ShiftChange]) async throws -> ShiftDays
+    func members() async throws -> [Member]
+    /** [memberId]: whose plan; nil is one's own. */
+    func shifts(month: String, memberId: String?) async throws -> ShiftsState
+    func saveShifts(_ days: [ShiftChange], memberId: String?) async throws -> ShiftDays
     /** [jpeg] is the two marked bands, the days above the row. */
     func readShifts(month: String, jpeg: Data) async throws -> ShiftDays
 }
 
 extension APIClient: ShiftsAPI {
-    func shifts(month: String) async throws -> ShiftsState { try await json(ShiftsState.self, "GET", "api/shifts", query: [("month", month)]) }
-    func saveShifts(_ days: [ShiftChange]) async throws -> ShiftDays {
-        struct Body: Encodable { let days: [ShiftChange] }
-        return try await json(ShiftDays.self, "PUT", "api/shifts", body: Body(days: days))
+    func shifts(month: String, memberId: String?) async throws -> ShiftsState { try await json(ShiftsState.self, "GET", "api/shifts", query: [("month", month), ("memberId", memberId)]) }
+    func saveShifts(_ days: [ShiftChange], memberId: String?) async throws -> ShiftDays {
+        struct Body: Encodable { let memberId: String?; let days: [ShiftChange] }
+        return try await json(ShiftDays.self, "PUT", "api/shifts", body: Body(memberId: memberId, days: days))
     }
     func readShifts(month: String, jpeg: Data) async throws -> ShiftDays {
         struct Photo: Encodable { let data: String; let type: String }
@@ -68,7 +70,19 @@ extension APIClient: ShiftsAPI {
 
 enum ShiftText {
     static let page = "Dienstplan"
-    static let lead = "Dienst oben wählen, dann die Tage antippen. Nochmal tippen nimmt ihn wieder weg. Alle sehen die Dienste im Kalender."
+    static let lead = "Dienst wählen, dann freie Tage antippen. Ein Tag mit Dienst fragt vorher, ob er geändert oder entfernt werden soll. Alle sehen die Dienste im Kalender."
+    static let forWhom = "Für wen?"
+    static let remove = "Dienst entfernen"
+    static let clearMonth = "Monat leeren"
+    static let clearHint = "Das lässt sich nicht rückgängig machen. Die Dienste verschwinden auch aus dem Kalender."
+    static let boxDays = "Tage"
+    static let boxRow = "Deine Zeile"
+    static let nowDays = "Rahmen um die Zeile mit 1, 2, 3 …"
+    static let nowRow = "Jetzt Rahmen um deine Zeile"
+    static let needDays = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: die Zeile mit den Tagen."
+    static let needRow = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: deine Zeile."
+    static func changeTo(_ shift: String) -> String { "Ändern auf \(shift)" }
+    static func clearAsk(_ who: String, _ month: String) -> String { "Alle Dienste von \(who) im \(month) löschen?" }
     static let clear = "Leeren"
     static let none = "kein Dienst"
     static let school = "Schule"
@@ -77,8 +91,8 @@ enum ShiftText {
     static let other = "Dienst"
     static let photo = "Dienstplan fotografieren"
     static let fromPhotos = "Foto aus der Mediathek"
-    static let markDays = "1. Zeile mit den Tagen markieren"
-    static let markRow = "2. Deine Zeile markieren"
+    static let markDays = "Zeile mit den Tagen (1, 2, 3 …) einrahmen"
+    static let markRow = "Deine Zeile einrahmen"
     static let marked = "Beide Zeilen markiert"
     static let markHint = "Mit dem Finger einen Rahmen ziehen, von Tag 1 bis zum letzten Tag. Namen links nicht mit einrahmen."
     static let markedHint = "Nur diese beiden Streifen werden gelesen, der Rest des Fotos bleibt auf dem iPhone."
@@ -176,14 +190,21 @@ final class ShiftsModel {
     private(set) var types: [ShiftType] = []
     private(set) var days: [String: ShiftDay] = [:]
     private(set) var reader = false
-    var brush: String? = "F1"
+    var brush = "F1"
+    /** Whose plan is shown and filled in. */
+    private(set) var who: String?
+    private(set) var members: [Member] = []
+    /** A day with a shift that was tapped: asks before it changes or goes. */
+    var ask: ShiftDay?
+    var askClear = false
     var error: String?
     private(set) var reading = false
     var found: [ShiftDay]?
     private let api: ShiftsAPI
 
-    init(api: ShiftsAPI, today: Day = Day.today()) {
+    init(api: ShiftsAPI, meId: String? = nil, today: Day = Day.today()) {
         self.api = api
+        who = meId
         let soon = today.plus(days: 5)
         month = Day(soon.year, soon.month, 1)
     }
@@ -192,7 +213,8 @@ final class ShiftsModel {
 
     func load() async {
         do {
-            let s = try await api.shifts(month: key)
+            if members.isEmpty, let m = try? await api.members() { members = m }
+            let s = try await api.shifts(month: key, memberId: who)
             types = s.types
             days = Dictionary(uniqueKeysWithValues: s.days.map { ($0.date, $0) })
             reader = s.reader
@@ -208,16 +230,36 @@ final class ShiftsModel {
         await load()
     }
 
-    /** The chosen shift on the day; the same one again, or "Leeren", takes it away. Shown at once. */
+    func forWhom(_ id: String) async {
+        who = id
+        days = [:]
+        await load()
+    }
+
+    var whoName: String { members.first { $0.id == who }?.displayName ?? "" }
+
+    /** An empty day gets the chosen shift at once; a day with a shift asks first, so nothing goes by accident. */
     func tap(_ date: String) async {
-        let code: String? = (brush == nil || days[date]?.code == brush) ? nil : brush
+        if let now = days[date] { ask = now } else { await put(date, brush) }
+    }
+
+    func change() async { guard let d = ask else { return }; ask = nil; await put(d.date, brush) }
+    func remove() async { guard let d = ask else { return }; ask = nil; await put(d.date, nil) }
+    func clearMonth() async {
+        let dates = days.keys.sorted()
+        askClear = false
+        days = [:]
+        if !dates.isEmpty { await save(dates.map { ShiftChange(date: $0, code: nil) }) }
+    }
+
+    private func put(_ date: String, _ code: String?) async {
         error = nil
         if let code { days[date] = ShiftDay(date: date, code: code) } else { days[date] = nil }
         await save([ShiftChange(date: date, code: code)])
     }
 
     private func save(_ changes: [ShiftChange]) async {
-        do { _ = try await api.saveShifts(changes) } catch { self.error = ShiftText.generic }
+        do { _ = try await api.saveShifts(changes, memberId: who) } catch { self.error = ShiftText.generic }
         await load()
     }
 
@@ -260,10 +302,15 @@ struct ShiftsView: View {
                     Button { Task { await model.step(1) } } label: { Image(systemName: "chevron.right").frame(width: 44, height: 44) }.accessibilityLabel(CalText.next)
                 }
                 .foregroundStyle(p.ink.color)
+                if model.members.count > 1 {
+                    Text(ShiftText.forWhom).font(.swSmall).foregroundStyle(p.inkSoft.color)
+                    WrapLayout(spacing: 8) {
+                        ForEach(model.members) { m in brush(m.displayName, on: model.who == m.id, color: PersonColors.of(m.color).color) { Task { await model.forWhom(m.id) } } }
+                    }
+                }
                 Text(ShiftText.lead).font(.swSmall).foregroundStyle(p.inkSoft.color)
                 WrapLayout(spacing: 8) {
                     ForEach(model.types) { t in brush(t.short, on: model.brush == t.code, color: kindColor(shiftKind(t.code))) { model.brush = t.code } }
-                    brush(ShiftText.clear, on: model.brush == nil, color: p.surface.color) { model.brush = nil }
                 }
                 if let e = model.error { Notice(e) }
                 grid
@@ -280,14 +327,17 @@ struct ShiftsView: View {
                             if model.found == nil { self.photo = nil }
                         }
                     }
-                } else if model.reader {
+                } else {
                     WrapLayout(spacing: 8) {
-                        if VNDocumentCameraViewController.isSupported { GhostButton(ShiftText.photo) { scanning = true } }
+                        if model.reader, VNDocumentCameraViewController.isSupported { GhostButton(ShiftText.photo) { scanning = true } }
+                        if model.reader {
                         PhotosPicker(selection: $pick, matching: .images) {
                             Text(ShiftText.fromPhotos).font(.swLabel).foregroundStyle(p.ink.color)
                                 .padding(.horizontal, 16).frame(minHeight: 48)
                                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(p.rule.color, lineWidth: 1.5))
                         }
+                        }
+                        if !model.days.isEmpty { GhostButton(ShiftText.clearMonth) { model.askClear = true } }
                     }
                     .padding(.top, 4)
                 }
@@ -296,6 +346,17 @@ struct ShiftsView: View {
         }
         .background(p.ground.color.ignoresSafeArea())
         .task { await model.load() }
+        .confirmationDialog(askTitle, isPresented: Binding(get: { model.ask != nil }, set: { if !$0 { model.ask = nil } }), titleVisibility: .visible) {
+            if let d = model.ask, d.code != model.brush {
+                Button(ShiftText.changeTo(model.types.first { $0.code == model.brush }?.short ?? "")) { Task { await model.change() } }
+            }
+            Button(ShiftText.remove, role: .destructive) { Task { await model.remove() } }
+            Button(ShiftText.cancel, role: .cancel) { model.ask = nil }
+        }
+        .confirmationDialog(ShiftText.clearAsk(model.whoName, monthTitle), isPresented: Binding(get: { model.askClear }, set: { model.askClear = $0 }), titleVisibility: .visible) {
+            Button(ShiftText.clearMonth, role: .destructive) { Task { await model.clearMonth() } }
+            Button(ShiftText.cancel, role: .cancel) { model.askClear = false }
+        } message: { Text(ShiftText.clearHint) }
         .fullScreenCover(isPresented: $scanning) {
             PageScanner { image in scanning = false; if let image { photo = image } }.ignoresSafeArea()
         }
@@ -306,6 +367,11 @@ struct ShiftsView: View {
                 pick = nil
             }
         }
+    }
+
+    private var askTitle: String {
+        guard let d = model.ask else { return "" }
+        return "\(d.date.suffix(2).replacingOccurrences(of: "^0", with: "", options: .regularExpression)). \(monthTitle): \(ShiftText.tag(d, model.types))"
     }
 
     private var monthTitle: String {
@@ -367,7 +433,15 @@ private struct CropView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(bands.isEmpty ? ShiftText.markDays : bands.count == 1 ? ShiftText.markRow : ShiftText.marked).font(.swLabel).foregroundStyle(p.ink.color)
+            ForEach(0..<2, id: \.self) { i in
+                HStack(spacing: 10) {
+                    Text(i < bands.count ? "✓" : "\(i + 1)").font(.swLabel)
+                        .foregroundStyle((i == bands.count ? p.primaryInk : PersonColors.ink).color)
+                        .frame(width: 28, height: 28)
+                        .background((i == bands.count ? p.primary.color : i < bands.count ? PersonColors.of("person-mint").color : p.field.color), in: Circle())
+                    Text(i == 0 ? ShiftText.markDays : ShiftText.markRow).font(.swLabel).foregroundStyle((i == bands.count ? p.ink : p.inkSoft).color)
+                }
+            }
             Text(bands.count < 2 ? ShiftText.markHint : ShiftText.markedHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
             Image(uiImage: photo).resizable().scaledToFit()
                 .overlay {
@@ -375,6 +449,13 @@ private struct CropView: View {
                         ZStack(alignment: .topLeading) {
                             ForEach(Array(bands.enumerated()), id: \.offset) { i, b in box(b, g.size, i == 0 ? p.primary.color : p.change.color) }
                             if let draft { box(draft, g.size, bands.isEmpty ? p.primary.color : p.change.color) }
+                            ForEach(Array(bands.enumerated()), id: \.offset) { i, b in
+                                Text(i == 0 ? ShiftText.boxDays : ShiftText.boxRow).font(.system(size: 11, weight: .heavy))
+                                    .foregroundStyle((i == 0 ? p.primaryInk : p.changeInk).color)
+                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                    .background((i == 0 ? p.primary : p.change).color)
+                                    .offset(x: b.x * g.size.width, y: max(0, b.y * g.size.height - 16))
+                            }
                         }
                         .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
                         .contentShape(Rectangle())
@@ -395,6 +476,15 @@ private struct CropView: View {
                         )
                     }
                 }
+                .overlay(alignment: .bottom) {
+                    if bands.count < 2 {
+                        Text(bands.isEmpty ? ShiftText.nowDays : ShiftText.nowRow).font(.swLabel)
+                            .foregroundStyle((bands.isEmpty ? p.primaryInk : p.changeInk).color)
+                            .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 12)
+                            .background((bands.isEmpty ? p.primary : p.change).color, in: RoundedRectangle(cornerRadius: 10))
+                            .padding(8).allowsHitTesting(false)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.rule.color))
             WrapLayout(spacing: 8) {
@@ -402,6 +492,7 @@ private struct CropView: View {
                 GhostButton(ShiftText.cancel, action: onCancel)
                 PrimaryButton(reading ? ShiftText.reading : ShiftText.read, enabled: bands.count == 2 && !reading) { onRead(bands) }
             }
+            if bands.count < 2 { Text(bands.isEmpty ? ShiftText.needDays : ShiftText.needRow).font(.swSmall).foregroundStyle(p.inkSoft.color) }
         }
         .padding(.top, 8)
     }

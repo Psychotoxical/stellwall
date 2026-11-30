@@ -6,7 +6,12 @@ Every version has its own section. The section of a version becomes the text of 
 
 ### Fixed
 
-- Duty plan photo (web): the two steps show which one is next and which are done, each box is labelled ("Tage", "Deine Zeile"), and the page says what is still missing before "Lesen" works.
+- Duty plan photo (web, Android, iPhone): the two steps show which one is next and which are done, the current step stands on the photo itself, each box is labelled ("Tage", "Deine Zeile"), and the page says what is still missing before "Lesen" works.
+- Duty plan: a tap on a day that already has a shift asks whether to change or remove it, instead of removing it at once; "Leeren" became "Monat leeren", which asks first.
+
+### Added
+
+- Duty plan: "Für wen?" fills in the plan for another family member; the shifts sit with them in the calendar.
 
 ## [0.1.19] - 2026-11-30
 

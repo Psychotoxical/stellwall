@@ -14,7 +14,19 @@ import java.time.YearMonth
 
 object ShiftText {
     const val PAGE = "Dienstplan"
-    const val LEAD = "Dienst oben wählen, dann die Tage antippen. Nochmal tippen nimmt ihn wieder weg. Alle sehen die Dienste im Kalender."
+    const val LEAD = "Dienst wählen, dann freie Tage antippen. Ein Tag mit Dienst fragt vorher, ob er geändert oder entfernt werden soll. Alle sehen die Dienste im Kalender."
+    const val FOR_WHOM = "Für wen?"
+    const val REMOVE = "Dienst entfernen"
+    const val CLEAR_MONTH = "Monat leeren"
+    const val CLEAR_HINT = "Das lässt sich nicht rückgängig machen. Die Dienste verschwinden auch aus dem Kalender."
+    const val BOX_DAYS = "Tage"
+    const val BOX_ROW = "Deine Zeile"
+    const val NOW_DAYS = "Rahmen um die Zeile mit 1, 2, 3 …"
+    const val NOW_ROW = "Jetzt Rahmen um deine Zeile"
+    const val NEED_DAYS = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: die Zeile mit den Tagen."
+    const val NEED_ROW = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: deine Zeile."
+    fun changeTo(shift: String) = "Ändern auf $shift"
+    fun clearAsk(who: String, month: String) = "Alle Dienste von $who im $month löschen?"
     const val CLEAR = "Leeren"
     const val NONE = "kein Dienst"
     const val SCHOOL = "Schule"
@@ -22,8 +34,8 @@ object ShiftText {
     const val OFF = "frei"
     const val OTHER = "Dienst"
     const val PHOTO = "Dienstplan fotografieren"
-    const val MARK_DAYS = "1. Zeile mit den Tagen markieren"
-    const val MARK_ROW = "2. Deine Zeile markieren"
+    const val MARK_DAYS = "Zeile mit den Tagen (1, 2, 3 …) einrahmen"
+    const val MARK_ROW = "Deine Zeile einrahmen"
     const val MARKED = "Beide Zeilen markiert"
     const val MARK_HINT = "Mit dem Finger einen Rahmen ziehen, von Tag 1 bis zum letzten Tag. Namen links nicht mit einrahmen."
     const val MARKED_HINT = "Nur diese beiden Streifen werden gelesen, der Rest des Fotos bleibt auf dem Handy."
@@ -76,7 +88,13 @@ data class ShiftsUi(
     val types: List<ShiftType> = emptyList(),
     val days: Map<String, ShiftDay> = emptyMap(),
     val reader: Boolean = false,
-    val brush: String? = "F1",
+    val brush: String = "F1",
+    /** Whose plan is shown and filled in. */
+    val who: String? = null,
+    val members: List<app.stellwall.api.Member> = emptyList(),
+    /** A day with a shift that was tapped: asks before it changes or goes. */
+    val ask: ShiftDay? = null,
+    val askClear: Boolean = false,
     val error: String? = null,
     val reading: Boolean = false,
     /** Days read from a photo, to check before they are saved. */
@@ -84,15 +102,16 @@ data class ShiftsUi(
 )
 
 /** The duty plan page: pick a shift, tap days; or read a photo and check what it gave. */
-class ShiftsModel(private val api: ShiftsApi, today: LocalDate = LocalDate.now()) {
-    private val _state = MutableStateFlow(ShiftsUi(YearMonth.from(today.plusDays(5))))
+class ShiftsModel(private val api: ShiftsApi, meId: String? = null, today: LocalDate = LocalDate.now()) {
+    private val _state = MutableStateFlow(ShiftsUi(YearMonth.from(today.plusDays(5)), who = meId))
     val state: StateFlow<ShiftsUi> = _state
 
     suspend fun load() {
         val m = _state.value.month
         try {
-            val s = api.shifts(m.toString())
-            _state.update { it.copy(types = s.types, days = s.days.associateBy { d -> d.date }, reader = s.reader) }
+            val s = api.shifts(m.toString(), _state.value.who)
+            val people = _state.value.members.ifEmpty { runCatching { api.members() }.getOrDefault(emptyList()) }
+            _state.update { it.copy(types = s.types, days = s.days.associateBy { d -> d.date }, reader = s.reader, members = people) }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _state.update { it.copy(error = ShiftText.GENERIC) }
@@ -101,19 +120,35 @@ class ShiftsModel(private val api: ShiftsApi, today: LocalDate = LocalDate.now()
 
     suspend fun step(by: Long) { _state.update { it.copy(month = it.month.plusMonths(by), days = emptyMap()) }; load() }
 
-    fun pick(code: String?) = _state.update { it.copy(brush = code) }
+    fun pick(code: String) = _state.update { it.copy(brush = code) }
 
-    /** The chosen shift on the day; the same one again, or "Leeren", takes it away. Shown at once. */
+    suspend fun forWhom(id: String) { _state.update { it.copy(who = id, days = emptyMap()) }; load() }
+
+    /** An empty day gets the chosen shift at once; a day with a shift asks first, so nothing goes by accident. */
     suspend fun tap(date: String) {
-        val s = _state.value
-        val code = if (s.brush == null || s.days[date]?.code == s.brush) null else s.brush
+        val now = _state.value.days[date]
+        if (now != null) _state.update { it.copy(ask = now) } else put(date, _state.value.brush)
+    }
+
+    fun dismiss() = _state.update { it.copy(ask = null, askClear = false) }
+    suspend fun change() { val d = _state.value.ask ?: return; dismiss(); put(d.date, _state.value.brush) }
+    suspend fun remove() { val d = _state.value.ask ?: return; dismiss(); put(d.date, null) }
+    fun askClear() = _state.update { it.copy(askClear = true) }
+    suspend fun clearMonth() {
+        val dates = _state.value.days.keys.sorted()
+        dismiss()
+        _state.update { it.copy(days = emptyMap()) }
+        if (dates.isNotEmpty()) save(dates.map { ShiftChange(it, null) })
+    }
+
+    private suspend fun put(date: String, code: String?) {
         _state.update { st -> st.copy(error = null, days = if (code == null) st.days - date else st.days + (date to ShiftDay(date, code))) }
         save(listOf(ShiftChange(date, code)))
     }
 
     private suspend fun save(days: List<ShiftChange>) {
         try {
-            api.saveShifts(days)
+            api.saveShifts(days, _state.value.who)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             _state.update { it.copy(error = ShiftText.GENERIC) }

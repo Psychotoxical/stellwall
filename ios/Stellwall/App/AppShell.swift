@@ -44,7 +44,7 @@ struct AppShell: View {
         _docs = State(initialValue: DocumentsModel(api: api, me: me))
         _mine = State(initialValue: TodayModel(todos: api, calendar: api, meals: api))
         _challenge = State(initialValue: ChallengeModel(api: api))
-        _shifts = State(initialValue: ShiftsModel(api: api))
+        _shifts = State(initialValue: ShiftsModel(api: api, meId: me.id))
     }
 
     func go(_ t: Target) {

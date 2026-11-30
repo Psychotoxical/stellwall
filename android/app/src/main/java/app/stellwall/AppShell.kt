@@ -133,7 +133,7 @@ fun AppShell(
     val start = remember(api) { api?.let { a -> StartModel(board = { a.board() }, dismiss = { a.boardDismiss(it) }, seenAll = { a.boardSeen() }) } }
     val challenge = remember(challengeApi) { challengeApi?.let { app.stellwall.start.ChallengeModel(it) } }
     val shopping = remember(api, member) { if (api != null && member != null) ShoppingModel(api, member) else null }
-    val shifts = remember(calendarApi) { (calendarApi as? app.stellwall.api.ShiftsApi)?.let { app.stellwall.calendar.ShiftsModel(it) } }
+    val shifts = remember(calendarApi) { (calendarApi as? app.stellwall.api.ShiftsApi)?.let { app.stellwall.calendar.ShiftsModel(it, member?.id) } }
     val calendar = remember(calendarApi, member) { if (calendarApi != null && member != null) CalendarModel(calendarApi, member) else null }
     val meals = remember(mealsApi) { mealsApi?.let { MealsModel(it) } }
     val todos = remember(todosApi, member) { if (todosApi != null && member != null) TodosModel(todosApi, member) else null }
