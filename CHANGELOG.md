@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Changed
+
+- The repository now carries a license notice: private project, all rights reserved.
+
 ## [0.1.20] - 2026-12-01
 
 ### Fixed
