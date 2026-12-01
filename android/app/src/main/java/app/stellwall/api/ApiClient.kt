@@ -93,6 +93,7 @@ interface MealsApi {
     suspend fun meals(week: String): List<Meal>
     suspend fun saveMeal(date: String, body: MealBody): Meal
     suspend fun deleteMeal(date: String)
+    suspend fun moveMeal(from: String, to: String): MealMove
     suspend fun recipes(q: String): List<RecipeSummary>
     suspend fun recipe(slug: String): Recipe
     suspend fun recipeImage(id: String): ByteArray
@@ -278,6 +279,9 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
         val text = Json { explicitNulls = true }.encodeToString(MealBody.serializer(), body)
         return call("PUT", "api/meals/${seg(date)}", text).decode(Meal.serializer())
     }
+
+    override suspend fun moveMeal(from: String, to: String): MealMove =
+        call("POST", "api/meals/move", encode(MoveRequest.serializer(), MoveRequest(from, to))).decode(MealMove.serializer())
 
     override suspend fun deleteMeal(date: String) {
         call("DELETE", "api/meals/${seg(date)}")

@@ -34,6 +34,17 @@ class MealsApiTest {
         assertEquals("¾ EL", p.pantry.first { it.food == "Öl" }.display)
     }
 
+    @Test fun `a move sends both days and parses the swap`() = runTest {
+        server.enqueue(Contract.response("meal-moved"))
+        val r = api().moveMeal("2026-11-30", "2026-12-02")
+        val req = server.takeRequest()
+        assertEquals("/api/meals/move", req.url.encodedPath)
+        assertEquals("""{"from":"2026-11-30","to":"2026-12-02"}""", req.body?.utf8())
+        assertTrue(r.swapped)
+        assertEquals(listOf("Reste", null), r.meals.map { it.text })
+        assertEquals("Gemüsepfanne", r.meals[1].recipe?.name)
+    }
+
     @Test fun `a free-text meal sends the recipe as null, the server wants both`() = runTest {
         server.enqueue(Contract.response("meal-saved"))
         api().saveMeal("2026-12-02", MealBody(null, "Reste", null, 4))

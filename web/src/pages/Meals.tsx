@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import type { MemberDto } from "@stellwall/shared";
@@ -26,6 +26,29 @@ export function Meals() {
   const days = Array.from({ length: 7 }, (_, i) => addDays(week, i));
   const byDate = new Map((meals.data ?? []).map((m) => [m.date, m]));
   const today = todayYmd();
+  const [undo, setUndo] = useState<{ text: string; from: string; to: string } | null>(null);
+  const shortDay = (d: string) => parseYmd(d).toLocaleDateString("de-DE", { weekday: "short", day: "numeric", month: "numeric" });
+  const label = (m: Meal) => m.recipe?.name ?? m.text ?? "";
+
+  /** Moves the meal of one day to another; a planned day there swaps with it. The note offers to put it back. */
+  const move = async (from: string, to: string, again = false) => {
+    try {
+      const r = await api<{ swapped: boolean; meals: Meal[] }>("/api/meals/move", { method: "POST", body: { from, to } });
+      await qc.invalidateQueries({ queryKey: ["meals"] });
+      if (again) return setUndo(null);
+      const a = r.meals.find((m) => m.date === to);
+      const b = r.meals.find((m) => m.date === from);
+      setUndo({ text: r.swapped && a && b ? de.meals.swapped(label(a), label(b)) : de.meals.moved(a ? label(a) : "", shortDay(to)), from, to });
+    } catch {
+      setUndo(null);
+    }
+  };
+  useEffect(() => {
+    if (!undo) return;
+    const t = setTimeout(() => setUndo(null), 8000);
+    return () => clearTimeout(t);
+  }, [undo]);
+  const drag = useDayDrag((from, to) => void move(from, to));
   const range = `${parseYmd(week).toLocaleDateString("de-DE", { day: "numeric", month: "short" })} – ${parseYmd(addDays(week, 6)).toLocaleDateString("de-DE", { day: "numeric", month: "short" })}`;
 
   return (
@@ -43,9 +66,10 @@ export function Meals() {
         {days.map((d) => {
           const m = byDate.get(d);
           const cook = m?.cookId ? members.find((x) => x.id === m.cookId) : null;
+          const cls = "mealday" + (d === today ? " is-today" : "") + (drag.state?.from === d ? " is-lifted" : "") + (drag.state && drag.state.over === d && drag.state.from !== d ? " is-target" : "");
           return (
-            <li key={d} className={"mealday" + (d === today ? " is-today" : "")}>
-              <button type="button" className="mealday-main" onClick={() => setEdit(d)} aria-label={`${dayName(d)}, ${de.meals.lunch}: ${m ? (m.recipe?.name ?? m.text) : de.meals.nothing}`}>
+            <li key={d} className={cls} data-drop={d} {...(m ? drag.handlers(d) : {})}>
+              <button type="button" className="mealday-main" onClick={() => { if (!drag.consumeClick()) setEdit(d); }} aria-label={`${dayName(d)}, ${de.meals.lunch}: ${m ? (m.recipe?.name ?? m.text) : de.meals.nothing}`}>
                 <span className="mday">{parseYmd(d).toLocaleDateString("de-DE", { weekday: "short" })}<small>{Number(d.slice(8))}.</small></span>
                 {m?.recipe && <img className="mthumb" src={recipeImage(m.recipe.id)} alt="" loading="lazy" onError={hideImage} />}
                 <span className="ctext">
@@ -60,6 +84,19 @@ export function Meals() {
           );
         })}
       </ul>
+      {(meals.data ?? []).length > 0 && <p className="mealhint">{de.meals.dragHint}</p>}
+      {drag.state && (
+        <>
+          <div className={"mealdrop" + (drag.state.over === addDays(week, 7) ? " is-target" : "")} data-drop={addDays(week, 7)}>{de.meals.dropNextWeek} ›</div>
+          <div className="mealghost" style={{ left: drag.state.x, top: drag.state.y }} aria-hidden="true">{byDate.get(drag.state.from) ? label(byDate.get(drag.state.from)!) : ""}</div>
+        </>
+      )}
+      {undo && (
+        <div className="mealundo" role="status">
+          <span>{undo.text}</span>
+          <button type="button" onClick={() => void move(undo.to, undo.from, true)}>{de.meals.undo}</button>
+        </div>
+      )}
       <div className="caltools" style={{ marginTop: 14 }}>
         <Button onClick={() => setShop(days)}>{de.meals.shopWeek}</Button>
         <Link to="/essen/rezepte" className="pill">{de.meals.recipes}</Link>
@@ -71,6 +108,7 @@ export function Meals() {
           meal={byDate.get(edit) ?? null}
           members={members}
           onClose={() => setEdit(null)}
+          onMove={async (to) => { const from = edit; setEdit(null); await move(from, to); }}
           onDone={async () => {
             await qc.invalidateQueries({ queryKey: ["meals"] });
             setEdit(null);
@@ -90,7 +128,104 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
   );
 }
 
-function MealSheet({ date, meal, members, onClose, onDone }: { date: string; meal: Meal | null; members: MemberDto[]; onClose: () => void; onDone: () => Promise<void> }) {
+/**
+ * Dragging a planned day onto another: a long press on touch screens (so scrolling stays free), a short pull with the mouse.
+ * Days and the drop field carry `data-drop`; the day under the finger is found from the point.
+ */
+function useDayDrag(onDrop: (from: string, to: string) => void) {
+  const [state, setState] = useState<{ from: string; x: number; y: number; over: string | null } | null>(null);
+  const live = useRef(state);
+  live.current = state;
+  const swallow = useRef(false);
+  const overAt = (x: number, y: number) => (document.elementFromPoint(x, y)?.closest("[data-drop]") as HTMLElement | null)?.dataset.drop ?? null;
+
+  const active = state !== null;
+  useEffect(() => {
+    if (!active) return;
+    // While a meal is lifted the page does not scroll under the finger.
+    const stop = (e: TouchEvent) => e.preventDefault();
+    document.addEventListener("touchmove", stop, { passive: false });
+    return () => document.removeEventListener("touchmove", stop);
+  }, [active]);
+
+  const handlers = (from: string) => ({
+    onContextMenu: (e: React.MouseEvent) => { if (live.current) e.preventDefault(); },
+    onPointerDown: (e: React.PointerEvent<HTMLLIElement>) => {
+      if (e.button !== 0 || (e.target as HTMLElement).closest("a")) return;
+      const x0 = e.clientX;
+      const y0 = e.clientY;
+      const touch = e.pointerType !== "mouse";
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const lift = (x: number, y: number) => {
+        clearTimeout(timer);
+        setState({ from, x, y, over: from });
+        navigator.vibrate?.(15);
+      };
+      if (touch) timer = setTimeout(() => lift(x0, y0), 380);
+      const moveH = (ev: PointerEvent) => {
+        if (!live.current) {
+          const far = Math.hypot(ev.clientX - x0, ev.clientY - y0) > 8;
+          if (far && touch) return end();
+          if (far) lift(ev.clientX, ev.clientY);
+          return;
+        }
+        setState({ ...live.current, x: ev.clientX, y: ev.clientY, over: overAt(ev.clientX, ev.clientY) });
+      };
+      const upH = (ev: PointerEvent) => {
+        const cur = live.current;
+        if (cur) {
+          // The click that follows ends here; later taps open days again.
+          swallow.current = true;
+          setTimeout(() => { swallow.current = false; }, 400);
+          const to = overAt(ev.clientX, ev.clientY);
+          if (to && to !== cur.from) onDrop(cur.from, to);
+        }
+        end();
+      };
+      const end = () => {
+        clearTimeout(timer);
+        setState(null);
+        window.removeEventListener("pointermove", moveH);
+        window.removeEventListener("pointerup", upH);
+        window.removeEventListener("pointercancel", end);
+      };
+      window.addEventListener("pointermove", moveH);
+      window.addEventListener("pointerup", upH);
+      window.addEventListener("pointercancel", end);
+    },
+  });
+  // The click that ends a drag does not open the day.
+  const consumeClick = () => {
+    const was = swallow.current;
+    swallow.current = false;
+    return was;
+  };
+  return { state, handlers, consumeClick };
+}
+
+/** Where a planned meal can go from the sheet: tomorrow first (left-overs), the other days of its week, or the next week. */
+function MoveChoices({ date, onMove }: { date: string; onMove: (to: string) => void }) {
+  const [later, setLater] = useState(false);
+  const start = weekStart(date);
+  const tomorrow = addDays(date, 1);
+  const short = (d: string) => parseYmd(d).toLocaleDateString("de-DE", { weekday: "short", day: "numeric" }).replace(/\.$/, "") + ".";
+  const week = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((d) => d !== date && d !== tomorrow);
+  const next = Array.from({ length: 7 }, (_, i) => addDays(start, 7 + i)).filter((d) => d !== tomorrow);
+  return (
+    <fieldset className="field plain">
+      <legend className="legend">{de.meals.moveTo}</legend>
+      <div className="catchips">
+        <button type="button" className="catchip" aria-pressed="true" onClick={() => onMove(tomorrow)}>{de.meals.tomorrow}</button>
+        {week.map((d) => <button key={d} type="button" className="catchip" onClick={() => onMove(d)}>{short(d)}</button>)}
+        {!later && <button type="button" className="catchip" onClick={() => setLater(true)}>{de.meals.nextWeek}</button>}
+        {later && next.map((d) => <button key={d} type="button" className="catchip" onClick={() => onMove(d)}>{short(d)}</button>)}
+      </div>
+      <small>{de.meals.moveHint}</small>
+    </fieldset>
+  );
+}
+
+function MealSheet({ date, meal, members, onClose, onDone, onMove }: { date: string; meal: Meal | null; members: MemberDto[]; onClose: () => void; onDone: () => Promise<void>; onMove: (to: string) => void }) {
   const ids = useId();
   const [mode, setMode] = useState<"recipe" | "text">(meal && !meal.recipe ? "text" : "recipe");
   const [q, setQ] = useState("");
@@ -129,6 +264,7 @@ function MealSheet({ date, meal, members, onClose, onDone }: { date: string; mea
       <div className="form todoform">
         {/* At the top: the recipe list below can be long, and this is what people come to change. */}
         {meal && <Button type="button" variant="danger" onClick={async () => { await api(`/api/meals/${date}`, { method: "DELETE" }); await onDone(); }}>{de.meals.remove}</Button>}
+        {meal && <MoveChoices date={date} onMove={onMove} />}
         <nav className="seg" aria-label={de.meals.lunch}>
           {(["recipe", "text"] as const).map((m) => (
             <button key={m} type="button" aria-pressed={(m === "text") === showText} onClick={() => setMode(m)}>{de.meals.modes[m]}</button>

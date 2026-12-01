@@ -28,6 +28,35 @@ describe("meal plan", () => {
     expect(((await as(app, f.alex.cookie).get("/api/meals?week=2026-11-30")).json() as unknown[]).length).toBe(1);
   });
 
+  it("a meal moves to a free day, or swaps places with the meal there", async () => {
+    const { app, f, put } = await start();
+    const s = as(app, f.sam.cookie);
+    await put(f.sam.cookie, "/api/meals/2026-11-30", { text: "Gemüsepfanne", cookId: f.sam.id, servings: 4 });
+    await put(f.sam.cookie, "/api/meals/2026-12-02", { text: "Reste", cookId: null, servings: 2 });
+    const week = async () => ((await s.get("/api/meals?week=2026-11-30")).json() as { date: string; text: string; cookId: string | null; servings: number }[]).map((m) => [m.date, m.text, m.cookId, m.servings]);
+
+    const moved = await s.post("/api/meals/move", { from: "2026-11-30", to: "2026-12-01" });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toEqual({ swapped: false, meals: [expect.objectContaining({ date: "2026-12-01", text: "Gemüsepfanne" })] });
+    expect(await week()).toEqual([["2026-12-01", "Gemüsepfanne", f.sam.id, 4], ["2026-12-02", "Reste", null, 2]]);
+
+    const swapped = await s.post("/api/meals/move", { from: "2026-12-01", to: "2026-12-02" });
+    expect(swapped.json().swapped).toBe(true);
+    expect(await week()).toEqual([["2026-12-01", "Reste", null, 2], ["2026-12-02", "Gemüsepfanne", f.sam.id, 4]]);
+
+    // Into the next week, and back again.
+    expect((await s.post("/api/meals/move", { from: "2026-12-02", to: "2026-12-07" })).statusCode).toBe(200);
+    expect(((await s.get("/api/meals?week=2026-12-07")).json() as { text: string }[]).map((m) => m.text)).toEqual(["Gemüsepfanne"]);
+  });
+
+  it("moving needs a meal on the first day and two different days", async () => {
+    const { app, f } = await start();
+    const s = as(app, f.sam.cookie);
+    expect((await s.post("/api/meals/move", { from: "2026-11-30", to: "2026-12-01" })).statusCode).toBe(404);
+    expect((await s.post("/api/meals/move", { from: "2026-11-30", to: "2026-11-30" })).statusCode).toBe(400);
+    expect((await s.post("/api/meals/move", { from: "2026-11-30", to: "kein-tag" })).statusCode).toBe(400);
+  });
+
   it("needs either a recipe or a text", async () => {
     const { f, put } = await start();
     expect((await put(f.sam.cookie, "/api/meals/2026-11-30", { cookId: null, servings: 4 })).statusCode).toBe(400);

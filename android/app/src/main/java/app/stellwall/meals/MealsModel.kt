@@ -147,6 +147,17 @@ object MealText {
 
     fun error(e: Throwable): String = (e as? ApiException)?.let { ERRORS[it.code] } ?: GENERIC
     fun dayName(d: LocalDate): String = java.time.format.DateTimeFormatter.ofPattern("EEEE, d.M.", java.util.Locale.GERMAN).format(d)
+    fun shortDay(d: LocalDate): String = "${Days.weekdayShort(d)}, ${d.dayOfMonth}.${d.monthValue}."
+    fun chipDay(d: LocalDate): String = "${Days.weekdayShort(d)} ${d.dayOfMonth}."
+    const val MOVE_TO = "Verschieben auf"
+    const val TOMORROW = "Morgen"
+    const val NEXT_WEEK = "Nächste Woche …"
+    const val MOVE_HINT = "Ist der Tag belegt, tauschen die beiden Essen."
+    const val DRAG_HINT = "Gedrückt halten und auf einen anderen Tag ziehen."
+    const val DROP_NEXT_WEEK = "Montag, nächste Woche ›"
+    const val UNDO = "Rückgängig"
+    fun moved(what: String, day: String) = "$what jetzt am $day"
+    fun swapped(a: String, b: String) = "Getauscht: $a und $b"
 }
 
 data class MealsState(
@@ -155,10 +166,14 @@ data class MealsState(
     val meals: Map<LocalDate, Meal> = emptyMap(),
     val members: List<Member> = emptyList(),
     val error: String? = null,
+    /** The last move, to put back from the note below the week. */
+    val undo: MoveNote? = null,
 ) {
     val days: List<LocalDate> get() = (0L until 7L).map { week.plusDays(it) }
     val range: String get() = Days.weekTitle(week)
 }
+
+data class MoveNote(val text: String, val from: LocalDate, val to: LocalDate)
 
 /** What the meal sheet holds. */
 data class MealDraft(val useText: Boolean, val recipe: RecipeRef?, val text: String, val cookId: String?, val servings: Int)
@@ -202,6 +217,30 @@ class MealsModel(private val api: MealsApi, private val today: () -> LocalDate =
     }
 
     suspend fun remove(date: LocalDate) = run { api.deleteMeal(date.toString()) }
+
+    /** The meal of [from] to [to]; a meal planned there swaps places with it. The note offers to put it back. */
+    suspend fun move(from: LocalDate, to: LocalDate): String? {
+        if (from == to) return null
+        var note: MoveNote? = null
+        val err = run {
+            val r = api.moveMeal(from.toString(), to.toString())
+            val a = r.meals.firstOrNull { it.date == to.toString() }
+            val b = r.meals.firstOrNull { it.date == from.toString() }
+            val name = { m: Meal -> m.recipe?.name ?: m.text.orEmpty() }
+            note = MoveNote(if (r.swapped && a != null && b != null) MealText.swapped(name(a), name(b)) else MealText.moved(a?.let(name).orEmpty(), MealText.shortDay(to)), from, to)
+        }
+        _state.update { it.copy(undo = note) }
+        return err
+    }
+
+    /** Puts the last move back. */
+    suspend fun undoMove(): String? {
+        val n = _state.value.undo ?: return null
+        _state.update { it.copy(undo = null) }
+        return run { api.moveMeal(n.to.toString(), n.from.toString()) }
+    }
+
+    fun dismissUndo() = _state.update { it.copy(undo = null) }
 
     suspend fun search(q: String): Search = try {
         Search(api.recipes(q.trim()), null)
