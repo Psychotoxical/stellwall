@@ -68,7 +68,6 @@ class MealsScreenTest {
             moveBy(Offset(0f, rowH * 0.8f))
         }
         compose.onNodeWithText(MealText.DROP_NEXT_WEEK).assertExists()
-        compose.onRoot().captureRoboImage("src/test/screenshots/meals-drag.png")
         mon.performTouchInput { up() }
         compose.waitUntil(5_000) { f.calls.any { it.startsWith("move:") } }
         org.junit.Assert.assertEquals("move:2026-11-30:2026-12-01", f.calls.first { it.startsWith("move:") })
