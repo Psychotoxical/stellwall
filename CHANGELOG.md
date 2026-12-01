@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.22] - 2026-12-01
+
 ### Added
 
 - Meal plan (web, Android, iPhone): a planned meal can be dragged onto another day with a long press; onto a planned day the two swap. Its sheet offers "Verschieben auf" with "Morgen" first, the other days and the next week, and a note after each move puts it back.
