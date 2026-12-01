@@ -16,9 +16,12 @@ final class FakeShifts: ShiftsAPI {
     var readFails: Int?
     var read = [ShiftDay(date: "2026-12-01", code: "S2"), ShiftDay(date: "2026-12-04", code: "dienst", start: "10:00", end: "18:00")]
     init(_ days: [ShiftDay] = []) { self.days = days }
-    func shifts(month: String) async throws -> ShiftsState { ShiftsState(types: TYPES, days: days.filter { $0.date.hasPrefix(month) }, reader: true) }
-    func saveShifts(_ changes: [ShiftChange]) async throws -> ShiftDays {
+    var savedFor: [String?] = []
+    func members() async throws -> [Member] { [alexMember, samMember] }
+    func shifts(month: String, memberId: String?) async throws -> ShiftsState { ShiftsState(types: TYPES, days: days.filter { $0.date.hasPrefix(month) }, reader: true) }
+    func saveShifts(_ changes: [ShiftChange], memberId: String?) async throws -> ShiftDays {
         saved.append(changes)
+        savedFor.append(memberId)
         for c in changes {
             days.removeAll { $0.date == c.date }
             if let code = c.code { days.append(ShiftDay(date: c.date, code: code, start: c.start, end: c.end)) }
@@ -43,22 +46,38 @@ final class ShiftsTests: XCTestCase {
         XCTAssertEqual(ShiftText.tag(ShiftDay(date: "d", code: "dienst", start: "10:00", end: "18:30"), TYPES), "10–18:30")
     }
 
-    func testATappedDayGetsTheShiftTheSameAgainTakesItAway() async {
+    func testAnEmptyDayGetsTheShiftADayWithAShiftAsksFirst() async {
         let api = FakeShifts()
-        let m = ShiftsModel(api: api, today: today)
+        let m = ShiftsModel(api: api, meId: "me", today: today)
         await m.load()
         XCTAssertEqual(m.key, "2026-12")
         m.brush = "S2"
         await m.tap("2026-12-01")
         XCTAssertEqual(m.days["2026-12-01"]?.code, "S2")
         await m.tap("2026-12-01")
+        XCTAssertEqual(m.ask?.date, "2026-12-01")
+        XCTAssertEqual(api.saved.count, 1)
+        await m.remove()
         XCTAssertNil(m.days["2026-12-01"])
         XCTAssertEqual(api.saved.flatMap { $0 }, [ShiftChange(date: "2026-12-01", code: "S2"), ShiftChange(date: "2026-12-01", code: nil)])
     }
 
+    func testAPlanIsFilledInForThePersonChosenAMonthEmptiedOnlyAfterAsking() async {
+        let api = FakeShifts([ShiftDay(date: "2026-12-02", code: "S2"), ShiftDay(date: "2026-12-05", code: "u")])
+        let m = ShiftsModel(api: api, meId: "me", today: today)
+        await m.load()
+        XCTAssertEqual(m.members.map(\.displayName), ["Alex", "Sam"])
+        await m.forWhom("sam")
+        await m.tap("2026-12-03")
+        XCTAssertEqual(api.savedFor.last, "sam")
+        m.askClear = true
+        await m.clearMonth()
+        XCTAssertEqual(api.saved.last, [ShiftChange(date: "2026-12-02", code: nil), ShiftChange(date: "2026-12-03", code: nil), ShiftChange(date: "2026-12-05", code: nil)])
+    }
+
     func testAPhotoGivesDaysToCheckTheKeptOnesAreSaved() async {
         let api = FakeShifts()
-        let m = ShiftsModel(api: api, today: today)
+        let m = ShiftsModel(api: api, meId: "me", today: today)
         await m.read(Data([1]))
         XCTAssertEqual(m.found?.count, 2)
         await m.takeFound([m.found![1]])
@@ -92,7 +111,7 @@ final class ShiftsTests: XCTestCase {
     }
 
     func testTheDutyPlanPicture() async {
-        let m = ShiftsModel(api: FakeShifts([ShiftDay(date: "2026-12-01", code: "S2"), ShiftDay(date: "2026-12-02", code: "hq"), ShiftDay(date: "2026-12-14", code: "fa"), ShiftDay(date: "2026-12-24", code: "u")]), today: today)
+        let m = ShiftsModel(api: FakeShifts([ShiftDay(date: "2026-12-01", code: "S2"), ShiftDay(date: "2026-12-02", code: "hq"), ShiftDay(date: "2026-12-14", code: "fa"), ShiftDay(date: "2026-12-24", code: "u")]), meId: "me", today: today)
         await m.load()
         snap(ShiftsView(model: m) {}, world: "salbei", named: "shifts")
     }

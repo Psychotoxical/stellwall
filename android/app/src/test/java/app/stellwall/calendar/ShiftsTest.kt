@@ -44,11 +44,14 @@ private val TYPES = listOf(
 
 class FakeShifts(var days: List<ShiftDay> = emptyList(), val reader: Boolean = true) : ShiftsApi {
     val saved = mutableListOf<List<ShiftChange>>()
+    val savedFor = mutableListOf<String?>()
+    override suspend fun members() = listOf(app.stellwall.api.Member("me", "alex", "Alex", "admin", "person-mint", "salbei"), app.stellwall.api.Member("v", "vera", "Vera", "member", "person-peach", "pink"))
     var readFails: Int? = null
     var read = listOf(ShiftDay("2026-12-01", "S2"), ShiftDay("2026-12-04", "dienst", "10:00", "18:00"))
-    override suspend fun shifts(month: String) = ShiftsState(TYPES, days.filter { it.date.startsWith(month) }, reader)
-    override suspend fun saveShifts(days: List<ShiftChange>): ShiftDays {
+    override suspend fun shifts(month: String, memberId: String?) = ShiftsState(TYPES, days.filter { it.date.startsWith(month) }, reader)
+    override suspend fun saveShifts(days: List<ShiftChange>, memberId: String?): ShiftDays {
         saved += days
+        savedFor += memberId
         for (d in days) this.days = this.days.filter { it.date != d.date } + listOfNotNull(d.code?.let { ShiftDay(d.date, it, d.start, d.end) })
         return ShiftDays(this.days)
     }
@@ -70,22 +73,39 @@ class ShiftsModelTest {
         assertEquals("Dienst 10–18", ShiftText.option(ShiftDay("d", "dienst", "10:00", "18:00"), TYPES))
     }
 
-    @Test fun `a tapped day gets the chosen shift, the same again takes it away`() = runTest {
+    @Test fun `an empty day gets the shift at once, a day with a shift asks first`() = runTest {
         val api = FakeShifts()
-        val m = ShiftsModel(api, today)
+        val m = ShiftsModel(api, "me", today)
         m.load()
         assertEquals("2026-12", m.state.value.month.toString())
         m.pick("S2")
         m.tap("2026-12-01")
         assertEquals("S2", m.state.value.days["2026-12-01"]?.code)
         m.tap("2026-12-01")
+        assertEquals("2026-12-01", m.state.value.ask?.date)
+        assertEquals(1, api.saved.size)
+        m.remove()
         assertNull(m.state.value.days["2026-12-01"])
         assertEquals(listOf(ShiftChange("2026-12-01", "S2"), ShiftChange("2026-12-01", null)), api.saved.flatten())
     }
 
+    @Test fun `a plan is filled in for the person chosen, a month emptied only after asking`() = runTest {
+        val api = FakeShifts(listOf(ShiftDay("2026-12-02", "S2"), ShiftDay("2026-12-05", "u")))
+        val m = ShiftsModel(api, "me", today)
+        m.load()
+        assertEquals(listOf("Alex", "Vera"), m.state.value.members.map { it.displayName })
+        m.forWhom("v")
+        m.tap("2026-12-03")
+        assertEquals("v", api.savedFor.last())
+        m.askClear()
+        assertTrue(m.state.value.askClear)
+        m.clearMonth()
+        assertEquals(listOf(ShiftChange("2026-12-02", null), ShiftChange("2026-12-03", null), ShiftChange("2026-12-05", null)), api.saved.last())
+    }
+
     @Test fun `a photo gives days to check, the kept ones are saved`() = runTest {
         val api = FakeShifts()
-        val m = ShiftsModel(api, today)
+        val m = ShiftsModel(api, "me", today)
         m.load()
         m.read(byteArrayOf(1))
         assertEquals(2, m.state.value.found!!.size)
@@ -96,7 +116,7 @@ class ShiftsModelTest {
 
     @Test fun `without a reader on the server the photo says so`() = runTest {
         val api = FakeShifts().also { it.readFails = 503 }
-        val m = ShiftsModel(api, today)
+        val m = ShiftsModel(api, "me", today)
         m.read(byteArrayOf(1))
         assertEquals(ShiftText.NO_READER, m.state.value.error)
     }
@@ -117,7 +137,7 @@ class ShiftsApiTest {
         val saved = api().saveShifts(listOf(ShiftChange("2026-12-01", "S2"), ShiftChange("2026-12-02", null)))
         assertEquals(ShiftDay("2026-12-03", "dienst", "10:00", "18:00"), saved.days[1])
         val body = server.takeRequest().body!!.utf8()
-        assertEquals("""{"days":[{"date":"2026-12-01","code":"S2"},{"date":"2026-12-02","code":null}]}""", body)
+        assertEquals("""{"memberId":null,"days":[{"date":"2026-12-01","code":"S2"},{"date":"2026-12-02","code":null}]}""", body)
         server.enqueue(Contract.response("shifts-read"))
         assertEquals("hq", api().readShifts("2026-12", byteArrayOf(1, 2)).days[1].code)
         server.enqueue(Contract.response("shifts-read-off"))
@@ -141,7 +161,7 @@ class ShiftsScreenTest {
 
     @Test fun `tapping days on the plan`() {
         val api = FakeShifts(listOf(ShiftDay("2026-12-01", "S2"), ShiftDay("2026-12-02", "hq"), ShiftDay("2026-12-14", "fa"), ShiftDay("2026-12-24", "u")))
-        val m = ShiftsModel(api, LocalDate.of(2026, 11, 30))
+        val m = ShiftsModel(api, "me", LocalDate.of(2026, 11, 30))
         compose.setContent { StellwallTheme(world = "salbei", dark = false) { ShiftsScreen(m) {} } }
         compose.waitUntil(5_000) { compose.onAllNodes(androidx.compose.ui.test.hasText("13–16")).fetchSemanticsNodes().isNotEmpty() }
         compose.onRoot().captureRoboImage("src/test/screenshots/shifts.png")

@@ -180,10 +180,15 @@ fun ShiftsScreen(model: ShiftsModel, onBack: () -> Unit) {
             Chevron(left = true, CalText.PREV) { scope.launch { model.step(-1) } }
             Chevron(left = false, CalText.NEXT) { scope.launch { model.step(1) } }
         }
+        if (s.members.size > 1) {
+            Text(ShiftText.FOR_WHOM, style = MaterialTheme.typography.labelLarge, color = p.inkSoft, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (m in s.members) Brush(m.displayName, s.who == m.id, PersonColors.of(m.color)) { scope.launch { model.forWhom(m.id) } }
+            }
+        }
         Text(ShiftText.LEAD, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft, modifier = Modifier.padding(vertical = 10.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for (t in s.types) Brush(t.short, s.brush == t.code, kindColor(shiftKind(t.code))) { model.pick(t.code) }
-            Brush(ShiftText.CLEAR, s.brush == null, p.surface) { model.pick(null) }
         }
         s.error?.let { Notice(it, Modifier.padding(top = 10.dp)) }
         Month(s.month, s.days, s.types) { d -> scope.launch { model.tap(d) } }
@@ -195,7 +200,28 @@ fun ShiftsScreen(model: ShiftsModel, onBack: () -> Unit) {
             pic != null -> Crop(pic, s.reading, onCancel = { photo = null }) { bands ->
                 scope.launch { model.read(withContext(Dispatchers.Default) { stackBands(pic, bands) }); if (model.state.value.found == null) photo = null }
             }
-            s.reader -> GhostButton(ShiftText.PHOTO, takePhoto, Modifier.padding(top = 16.dp))
+            else -> FlowRow(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (s.reader) GhostButton(ShiftText.PHOTO, takePhoto)
+                if (s.days.isNotEmpty()) GhostButton(ShiftText.CLEAR_MONTH, { model.askClear() })
+            }
+        }
+    }
+
+    val monthName = "${s.month.month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.GERMAN)} ${s.month.year}"
+    s.ask?.let { d ->
+        val day = java.time.LocalDate.parse(d.date).let { "${it.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.GERMAN)}, ${it.dayOfMonth}. ${it.month.getDisplayName(TextStyle.FULL, Locale.GERMAN)}" }
+        app.stellwall.ui.Sheet("$day: ${ShiftText.tag(d, s.types)}", { model.dismiss() }) {
+            if (d.code != s.brush) PrimaryButton(ShiftText.changeTo(s.types.firstOrNull { it.code == s.brush }?.short.orEmpty()), { scope.launch { model.change() } }, Modifier.fillMaxWidth())
+            GhostButton(ShiftText.REMOVE, { scope.launch { model.remove() } }, Modifier.fillMaxWidth(), danger = true)
+            GhostButton(ShiftText.CANCEL, { model.dismiss() }, Modifier.fillMaxWidth())
+        }
+    }
+    if (s.askClear) {
+        val name = s.members.firstOrNull { it.id == s.who }?.displayName.orEmpty()
+        app.stellwall.ui.Sheet(ShiftText.clearAsk(name, monthName), { model.dismiss() }) {
+            Text(ShiftText.CLEAR_HINT, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+            GhostButton(ShiftText.CLEAR_MONTH, { scope.launch { model.clearMonth() } }, Modifier.fillMaxWidth(), danger = true)
+            GhostButton(ShiftText.CANCEL, { model.dismiss() }, Modifier.fillMaxWidth())
         }
     }
 }
@@ -254,7 +280,16 @@ private fun Crop(photo: Bitmap, reading: Boolean, onCancel: () -> Unit, onRead: 
     var draft by remember { mutableStateOf<Band?>(null) }
     val step = bands.size
     Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (step == 0) ShiftText.MARK_DAYS else if (step == 1) ShiftText.MARK_ROW else ShiftText.MARKED, style = MaterialTheme.typography.titleMedium, color = p.ink, modifier = Modifier.semantics { heading() })
+        listOf(ShiftText.MARK_DAYS, ShiftText.MARK_ROW).forEachIndexed { i, t ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val done = i < step
+                val now = i == step
+                Box(Modifier.padding(0.dp).clip(RoundedCornerShape(50)).background(if (now) p.primary else if (done) PersonColors.of("person-mint") else p.field).padding(horizontal = 9.dp, vertical = 3.dp)) {
+                    Text(if (done) "✓" else "${i + 1}", style = MaterialTheme.typography.labelLarge, color = if (now) p.primaryInk else PersonColors.INK)
+                }
+                Text(t, style = MaterialTheme.typography.titleSmall, color = if (now) p.ink else p.inkSoft, modifier = if (now) Modifier.semantics { heading() } else Modifier)
+            }
+        }
         Text(if (step < 2) ShiftText.MARK_HINT else ShiftText.MARKED_HINT, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
         Box(Modifier.fillMaxWidth().aspectRatio(photo.width.toFloat() / photo.height).clip(RoundedCornerShape(8.dp)).border(1.dp, p.rule, RoundedCornerShape(8.dp))) {
             Image(photo.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
@@ -284,12 +319,33 @@ private fun Crop(photo: Bitmap, reading: Boolean, onCancel: () -> Unit, onRead: 
                 bands.forEachIndexed { i, b -> draw(b, if (i == 0) p.primary else p.change) }
                 draft?.let { draw(it, if (bands.isEmpty()) p.primary else p.change) }
             }
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+                bands.forEachIndexed { i, b ->
+                    Text(
+                        if (i == 0) ShiftText.BOX_DAYS else ShiftText.BOX_ROW,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = if (i == 0) p.primaryInk else p.changeInk,
+                        modifier = Modifier.padding(start = maxWidth * b.x, top = (maxHeight * b.y - 16.dp).coerceAtLeast(0.dp))
+                            .background(if (i == 0) p.primary else p.change, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            if (step < 2) {
+                Text(
+                    if (step == 0) ShiftText.NOW_DAYS else ShiftText.NOW_ROW,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center,
+                    color = if (step == 0) p.primaryInk else p.changeInk,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (step == 0) p.primary else p.change).padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (step > 0) GhostButton(ShiftText.AGAIN, { bands.removeAt(bands.lastIndex) })
             GhostButton(ShiftText.CANCEL, onCancel)
             PrimaryButton(if (reading) ShiftText.READING else ShiftText.READ, { onRead(bands.toList()) }, enabled = step == 2 && !reading)
         }
+        if (step < 2) Text(if (step == 0) ShiftText.NEED_DAYS else ShiftText.NEED_ROW, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
     }
 }
 

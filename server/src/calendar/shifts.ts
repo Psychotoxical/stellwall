@@ -1,9 +1,9 @@
 import type { FastifyInstance } from "fastify";
-import { and, eq, gte, isNotNull, lt } from "drizzle-orm";
+import { and, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { OTHER_SHIFT, SHIFT_ALIASES, SHIFT_TYPES, localDate, shiftType, zonedTime } from "@stellwall/shared";
 import type { Db } from "../db/client.ts";
-import { eventFor, eventMembers, events } from "../db/schema.ts";
+import { eventFor, eventMembers, events, members } from "../db/schema.ts";
 import { requireMember } from "../auth/guard.ts";
 import type { Notifier } from "../shopping/notify.ts";
 
@@ -22,7 +22,8 @@ const codes: [string, ...string[]] = [OTHER_SHIFT, ...SHIFT_TYPES.map((t) => t.c
 const dayBody = z
   .object({ date, code: z.enum(codes).nullable(), start: time.optional(), end: time.optional() })
   .refine((d) => d.code !== OTHER_SHIFT || (d.start && d.end), "other times need both ends");
-const putBody = z.object({ days: z.array(dayBody).min(1).max(62) }).strict();
+/** memberId: whose plan it is; without it one's own. */
+const putBody = z.object({ memberId: z.uuid().optional(), days: z.array(dayBody).min(1).max(62) }).strict();
 const readBody = z.object({ month, image: z.object({ data: z.base64().max(14_000_000), type: z.enum(["image/jpeg", "image/png", "image/webp"]) }) }).strict();
 
 const pad = (t: string) => (/^\d:\d\d$/.test(t) ? "0" + t : t);
@@ -49,11 +50,19 @@ export function matchShift(d: { start: string | null; end: string | null; code: 
 export async function shiftRoutes(app: FastifyInstance, opts: { db: Db; now: () => Date; timeZone: string; notify: Notifier; reader: ShiftReader | null }) {
   const { db, now, timeZone: tz, notify, reader } = opts;
 
-  async function mine(me: string, from: string, to: string) {
-    const rows = await db
-      .select()
-      .from(events)
-      .where(and(eq(events.createdBy, me), isNotNull(events.shift), gte(events.startAt, zonedTime(from, "00:00", tz)), lt(events.startAt, zonedTime(to, "00:00", tz))));
+  /** A shift belongs to the person it is for, whoever filled it in. */
+  const shiftOf = (who: string, from: string, to: string) =>
+    and(
+      isNotNull(events.shift),
+      sql`exists (select 1 from ${eventFor} where ${eventFor.eventId} = ${events.id} and ${eventFor.memberId} = ${who})`,
+      gte(events.startAt, zonedTime(from, "00:00", tz)),
+      lt(events.startAt, zonedTime(to, "00:00", tz)),
+    );
+
+  const known = async (id: string) => (await db.select({ id: members.id }).from(members).where(eq(members.id, id))).length === 1;
+
+  async function mine(who: string, from: string, to: string) {
+    const rows = await db.select().from(events).where(shiftOf(who, from, to));
     return rows
       .map((e): ShiftDay => {
         const d = { date: localDate(e.startAt, tz), code: e.shift! };
@@ -65,23 +74,23 @@ export async function shiftRoutes(app: FastifyInstance, opts: { db: Db; now: () 
   }
 
   app.get("/api/shifts", { preHandler: requireMember }, async (req, reply) => {
-    const q = z.object({ month }).safeParse(req.query);
+    const q = z.object({ month, memberId: z.uuid().optional() }).safeParse(req.query);
     if (!q.success) return reply.code(400).send({ error: "invalid_input" });
     const from = `${q.data.month}-01`;
-    return { types: SHIFT_TYPES, days: await mine(req.member!.id, from, addDays(from, daysIn(q.data.month))), reader: !!reader };
+    return { types: SHIFT_TYPES, days: await mine(q.data.memberId ?? req.member!.id, from, addDays(from, daysIn(q.data.month))), reader: !!reader };
   });
 
   app.put("/api/shifts", { preHandler: requireMember }, async (req, reply) => {
     const b = putBody.safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: "invalid_input" });
     const me = req.member!.id;
+    // Anyone in the family may fill in someone's plan for them ("kannst du den mal eben eintragen").
+    const who = b.data.memberId ?? me;
+    if (who !== me && !(await known(who))) return reply.code(400).send({ error: "invalid_input" });
     await db.transaction(async (q) => {
       for (const d of b.data.days) {
         // A day has one shift: the old one goes, the new one comes.
-        const old = await q
-          .select({ id: events.id })
-          .from(events)
-          .where(and(eq(events.createdBy, me), isNotNull(events.shift), gte(events.startAt, zonedTime(d.date, "00:00", tz)), lt(events.startAt, zonedTime(addDays(d.date, 1), "00:00", tz))));
+        const old = await q.select({ id: events.id }).from(events).where(shiftOf(who, d.date, addDays(d.date, 1)));
         for (const o of old) await q.delete(events).where(eq(events.id, o.id));
         if (!d.code) continue;
         const t = shiftType(d.code);
@@ -95,14 +104,14 @@ export async function shiftRoutes(app: FastifyInstance, opts: { db: Db; now: () 
           .insert(events)
           .values({ title: t?.label ?? "Dienst", startAt, endAt, allDay, tz, everyone: true, createdBy: me, createdAt: now(), shift: d.code })
           .returning({ id: events.id });
-        await q.insert(eventFor).values({ eventId: ev!.id, memberId: me, addedBy: me, addedAt: now() });
-        await q.insert(eventMembers).values({ eventId: ev!.id, memberId: me });
+        await q.insert(eventFor).values({ eventId: ev!.id, memberId: who, addedBy: me, addedAt: now() });
+        await q.insert(eventMembers).values([...new Set([who, me])].map((memberId) => ({ eventId: ev!.id, memberId })));
       }
     });
     // Shifts are seen by everyone: every calendar loads again.
     notify.calendarGone(null);
     const dates = b.data.days.map((d) => d.date).sort();
-    return { days: await mine(me, dates[0]!, addDays(dates[dates.length - 1]!, 1)) };
+    return { days: await mine(who, dates[0]!, addDays(dates[dates.length - 1]!, 1)) };
   });
 
   app.post("/api/shifts/read", { preHandler: requireMember, bodyLimit: 20 * 1024 * 1024 }, async (req, reply) => {

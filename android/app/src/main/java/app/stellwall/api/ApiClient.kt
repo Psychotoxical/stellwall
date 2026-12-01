@@ -330,10 +330,11 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
 
     override suspend fun challenge() = call("GET", "api/challenge").decode(ChallengeState.serializer())
 
-    override suspend fun shifts(month: String) = send("GET", url("api/shifts", "month" to month), null).decode(ShiftsState.serializer())
+    override suspend fun shifts(month: String, memberId: String?) =
+        send("GET", url("api/shifts", *listOfNotNull("month" to month, memberId?.let { "memberId" to it }).toTypedArray()), null).decode(ShiftsState.serializer())
 
-    override suspend fun saveShifts(days: List<ShiftChange>) =
-        call("PUT", "api/shifts", Json { explicitNulls = true }.encodeToString(ShiftChanges.serializer(), ShiftChanges(days))).decode(ShiftDays.serializer())
+    override suspend fun saveShifts(days: List<ShiftChange>, memberId: String?) =
+        call("PUT", "api/shifts", Json { explicitNulls = true }.encodeToString(ShiftChanges.serializer(), ShiftChanges(memberId, days))).decode(ShiftDays.serializer())
 
     override suspend fun readShifts(month: String, jpeg: ByteArray) =
         call("POST", "api/shifts/read", encode(ShiftReadRequest.serializer(), ShiftReadRequest(month, ShiftPhoto(java.util.Base64.getEncoder().encodeToString(jpeg), "image/jpeg")))).decode(ShiftDays.serializer())
