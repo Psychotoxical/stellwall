@@ -110,6 +110,60 @@ final class ShiftsTests: XCTestCase {
         XCTAssertEqual(out.size.height * out.scale, 150)
     }
 
+    /** The same cases the web checks, from `contract/bands.json`. */
+    func testTableRowsMatchTheWeb() throws {
+        let data = try Data(contentsOf: Contract.dir.appendingPathComponent("bands.json"))
+        let c = try JSONSerialization.jsonObject(with: data) as! [String: Any]
+        func band(_ k: String) -> RowBand { let o = c[k] as! [String: Double]; return RowBand(top: o["top"]!, bottom: o["bottom"]!) }
+        func same(_ want: RowBand, _ got: RowBand, line: UInt = #line) {
+            XCTAssertEqual(want.top, got.top, accuracy: 1e-9, line: line)
+            XCTAssertEqual(want.bottom, got.bottom, accuracy: 1e-9, line: line)
+        }
+        let lines = TableRows.lines(c["profile"] as! [Double])
+        let want = c["lines"] as! [Double]
+        XCTAssertEqual(lines.count, want.count)
+        for (a, b) in zip(want, lines) { XCTAssertEqual(a, b, accuracy: 1e-9) }
+        let tapped = TableRows.rowAt(lines, c["tap"] as! Double)
+        same(band("band"), tapped)
+        same(band("down"), TableRows.step(lines, tapped, 1))
+        same(band("up"), TableRows.step(lines, tapped, -1))
+        same(band("empty"), TableRows.rowAt([], 0.99))
+        same(band("nudgedUp"), TableRows.nudge(RowBand(top: 0.5, bottom: 0.55), -1))
+    }
+
+    /** A made-up plan: a header with the days, then nine rows, with printed lines between them. */
+    private func plan() -> UIImage {
+        let f = UIGraphicsImageRendererFormat(); f.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 1200, height: 600), format: f).image { ctx in
+            UIColor(red: 0.98, green: 0.98, blue: 0.96, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 1200, height: 600))
+            let ink: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 16), .foregroundColor: UIColor.darkGray]
+            let top: CGFloat = 60, rh: CGFloat = 50
+            ("Name" as NSString).draw(at: CGPoint(x: 20, y: top + 16), withAttributes: ink)
+            for d in 1...31 { ("\(d)" as NSString).draw(at: CGPoint(x: 140 + CGFloat(d - 1) * 34, y: top + 16), withAttributes: ink) }
+            for r in 0..<9 { ((r == 3 ? "Du" : "Person \(Character(UnicodeScalar(65 + r)!))") as NSString).draw(at: CGPoint(x: 20, y: top + rh * CGFloat(r + 1) + 16), withAttributes: ink) }
+            UIColor(white: 0.12, alpha: 1).setFill()
+            for r in 0...10 { ctx.fill(CGRect(x: 10, y: top + rh * CGFloat(r), width: 1180, height: 3)) }
+        }
+    }
+
+    func testTheLinesOfAPhotographedPlanAreFound() {
+        let cg = plan().cgImage!
+        let lines = TableRows.lines(TableRows.darkness(cg))
+        XCTAssertEqual(lines.count, 11)
+        // A tap on "Du" gives the band from the line above it to the line below.
+        let du = TableRows.rowAt(lines, 285.0 / 600)
+        XCTAssertEqual(du.top, 261.0 / 599, accuracy: 0.004)
+        XCTAssertEqual(du.bottom, 311.0 / 599, accuracy: 0.004)
+    }
+
+    func testTheDutyPlanPhotoWithBothBands() {
+        let cg = plan().cgImage!
+        let lines = TableRows.lines(TableRows.darkness(cg))
+        let view = ScrollView { CropView(photo: plan(), reading: false, onCancel: {}, onRead: { _ in }, bands: [TableRows.rowAt(lines, 85.0 / 600), TableRows.rowAt(lines, 285.0 / 600)], step: 1).padding(16) }
+        snap(view, world: "salbei", named: "shifts-photo")
+    }
+
     func testTheDutyPlanPicture() async {
         let m = ShiftsModel(api: FakeShifts([ShiftDay(date: "2026-12-01", code: "S2"), ShiftDay(date: "2026-12-02", code: "hq"), ShiftDay(date: "2026-12-14", code: "fa"), ShiftDay(date: "2026-12-24", code: "u")]), meId: "me", today: today)
         await m.load()

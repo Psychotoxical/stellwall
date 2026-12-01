@@ -13,6 +13,7 @@ export * from "./todos/catalog.ts";
 export * from "./calendar/expand.ts";
 export * from "./calendar/birthdays.ts";
 export * from "./calendar/shifts.ts";
+export * from "./calendar/bands.ts";
 export * from "./meals/ingredients.ts";
 export * from "./notify/times.ts";
 export * from "./meals/markdown.ts";

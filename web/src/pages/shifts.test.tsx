@@ -1,10 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { alex, fakeApi, renderAt, sam } from "../test-utils.tsx";
 import { de } from "../text/de.ts";
-import { shiftTag } from "./Shifts.tsx";
+import { PhotoStep, shiftTag } from "./Shifts.tsx";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const types = [
   { code: "F1", label: "Frühdienst", short: "Früh 6–13", start: "06:00", end: "13:00" },
@@ -64,6 +67,35 @@ describe("duty plan", () => {
     fakeApi({ ...base(), "GET /api/calendar?*": () => ({ status: 200, body: [] }) });
     renderAt("/kalender");
     expect(await screen.findByRole("link", { name: de.shifts.link })).toHaveAttribute("href", "/kalender/dienstplan");
+  });
+});
+
+describe("duty plan photo", () => {
+  it("a tap sets a band across the whole width, shown large; both bands go to the reader", async () => {
+    const calls = fakeApi({ "POST /api/shifts/read": () => ({ status: 200, body: { days: [{ date: "2026-12-01", code: "F1" }] } }) });
+    const g = { fillStyle: "", fillRect: vi.fn(), drawImage: vi.fn() };
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(g as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,QQ==");
+    const img = { src: "blob:plan", naturalWidth: 0, naturalHeight: 0 } as HTMLImageElement;
+    const onRead = vi.fn();
+    render(<PhotoStep img={img} month="2026-12" onCancel={() => {}} onRead={onRead} onError={() => {}} />);
+    const photo = screen.getByTestId("shift-photo");
+    vi.spyOn(photo, "getBoundingClientRect").mockReturnValue({ top: 0, left: 0, width: 300, height: 400, right: 300, bottom: 400, x: 0, y: 0, toJSON: () => ({}) });
+    expect(screen.getByRole("button", { name: de.shifts.next })).toBeDisabled();
+
+    fireEvent.click(photo, { clientX: 100, clientY: 40 });
+    expect(screen.getByText(de.shifts.previewDays)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: `▼ ${de.shifts.rowDown}` }));
+    fireEvent.click(screen.getByRole("button", { name: de.shifts.next }));
+
+    expect(screen.getByRole("button", { name: de.shifts.read })).toBeDisabled();
+    fireEvent.click(photo, { clientX: 100, clientY: 200 });
+    expect(screen.getByText(de.shifts.previewRow)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: de.shifts.read }));
+    await waitFor(() => expect(onRead).toHaveBeenCalledWith([{ date: "2026-12-01", code: "F1" }]));
+    expect(calls.find((c) => c.key === "POST /api/shifts/read")?.body).toEqual({ month: "2026-12", image: { data: "QQ==", type: "image/jpeg" } });
+    // Full width: every band is drawn from the left edge of the photo across all of it.
+    expect(g.drawImage.mock.calls.every((c) => c[1] === 0)).toBe(true);
   });
 });
 

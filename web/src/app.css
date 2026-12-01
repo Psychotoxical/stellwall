@@ -485,13 +485,25 @@ body:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textar
 .shiftcell.shift-off, .catchip.shift-off[aria-pressed="false"] { background: color-mix(in oklch, var(--person-mint) 55%, var(--surface)); }
 .shiftcell.shift-other { background: var(--field); }
 .shiftcell[class*="shift-"] .num, .shiftcell[class*="shift-"] .stag { color: var(--chip-ink); }
-.shiftphoto { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; }
+.shiftphoto { margin-top: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .shiftphoto h3 { margin: 0; font-size: 18px; }
-.cropwrap { position: relative; touch-action: none; user-select: none; cursor: crosshair; border-radius: var(--radius-sm); overflow: hidden; border: 1px solid var(--rule); }
+.cropscroll { overflow: auto; max-height: 62vh; border-radius: var(--radius-sm); border: 1px solid var(--rule); -webkit-overflow-scrolling: touch; }
+.cropwrap { position: relative; user-select: none; cursor: pointer; min-width: 100%; }
+.cropband { position: absolute; left: 0; right: 0; border-top: 3px solid var(--primary); border-bottom: 3px solid var(--primary); background: color-mix(in oklch, var(--primary) 15%, transparent); pointer-events: none; }
+.cropband.row { border-color: var(--change); background: color-mix(in oklch, var(--change) 22%, transparent); }
+.cropband .cropname { left: 0; }
+.cropband.row .cropname { background: var(--change); color: var(--change-ink); }
+.cropzoom { display: flex; align-items: center; gap: 8px; align-self: flex-end; font-weight: 700; }
+.croppreview { min-width: 0; display: flex; flex-direction: column; align-items: stretch; text-align: left; gap: 8px; padding: 12px; border-radius: var(--radius-md); background: var(--surface); border: 2px solid var(--primary); }
+.croppreview.row { border-color: var(--change); }
+.cropstrip { width: 100%; max-width: 100%; overflow-x: auto; border-radius: 6px; background: #fff; }
+.cropstrip canvas { display: block; }
+.cropnudge { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cropnudge .catchip { margin: 0; }
 .cropwrap img { display: block; width: 100%; height: auto; pointer-events: none; }
 .cropbox { position: absolute; border: 3px solid var(--primary); background: color-mix(in oklch, var(--primary) 15%, transparent); border-radius: 4px; }
 .cropbox.row { border-color: var(--change); background: color-mix(in oklch, var(--change) 20%, transparent); }
-.cropnow { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 8px 12px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
+.cropnow { padding: 10px 12px; border-radius: 10px; font-weight: 800; font-size: 16px; text-align: center; pointer-events: none; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2); }
 .cropnow.days { background: var(--primary); color: var(--primary-ink); }
 .cropnow.row { background: var(--change); color: var(--change-ink); }
 .cropname { position: absolute; left: -3px; bottom: 100%; font-size: 12px; font-weight: 800; padding: 1px 6px; border-radius: 4px 4px 0 0; background: var(--primary); color: var(--primary-ink); white-space: nowrap; }

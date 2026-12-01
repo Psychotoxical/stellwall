@@ -77,10 +77,10 @@ enum ShiftText {
     static let clearHint = "Das lässt sich nicht rückgängig machen. Die Dienste verschwinden auch aus dem Kalender."
     static let boxDays = "Tage"
     static let boxRow = "Deine Zeile"
-    static let nowDays = "Rahmen um die Zeile mit 1, 2, 3 …"
-    static let nowRow = "Jetzt Rahmen um deine Zeile"
-    static let needDays = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: die Zeile mit den Tagen."
-    static let needRow = "„Lesen“ geht, sobald beide Rahmen gezogen sind. Als Nächstes: deine Zeile."
+    static let nowDays = "Tippe auf die Zeile mit 1, 2, 3 …"
+    static let nowRow = "Jetzt auf deine Zeile tippen"
+    static let needDays = "Als Nächstes: auf die Zeile mit den Tagen tippen."
+    static let needRow = "Als Nächstes: auf deine Zeile tippen."
     static func changeTo(_ shift: String) -> String { "Ändern auf \(shift)" }
     static func clearAsk(_ who: String, _ month: String) -> String { "Alle Dienste von \(who) im \(month) löschen?" }
     static let clear = "Leeren"
@@ -91,17 +91,25 @@ enum ShiftText {
     static let other = "Dienst"
     static let photo = "Dienstplan fotografieren"
     static let fromPhotos = "Foto aus der Mediathek"
-    static let markDays = "Zeile mit den Tagen (1, 2, 3 …) einrahmen"
-    static let markRow = "Deine Zeile einrahmen"
-    static let marked = "Beide Zeilen markiert"
-    static let markHint = "Mit dem Finger einen Rahmen ziehen, von Tag 1 bis zum letzten Tag. Namen links nicht mit einrahmen."
-    static let markedHint = "Nur diese beiden Streifen werden gelesen, der Rest des Fotos bleibt auf dem iPhone."
-    static let again = "Letzten Rahmen neu"
+    static let markDays = "Zeile mit den Tagen (1, 2, 3 …) antippen"
+    static let markRow = "Deine Zeile antippen"
+    static let markHint = "Auf die Zeile tippen, der Streifen rastet an den Linien der Tabelle ein. Mit + vergrößern. Nur die beiden Streifen werden gelesen, der Rest des Fotos bleibt auf dem iPhone."
+    static let preview = "Das liest Stellwall, groß:"
+    static let previewDays = "Stehen hier die Tage 1, 2, 3 …? Sonst mit ▲ ▼ verschieben oder neu tippen."
+    static let previewRow = "Stehen hier dein Name und deine Dienste? Sonst mit ▲ ▼ verschieben oder neu tippen."
+    static let rowUp = "▲ Eine Zeile höher"
+    static let rowDown = "▼ Eine Zeile tiefer"
+    static let bitUp = "Ein Stück höher"
+    static let bitDown = "Ein Stück tiefer"
+    static let zoomIn = "Foto vergrößern"
+    static let zoomOut = "Foto verkleinern"
+    static let next = "Passt, weiter"
+    static let backToDays = "Zurück zu den Tagen"
     static let read = "Lesen"
     static let reading = "Wird gelesen …"
     static let found = "Erkannte Dienste"
     static let foundHint = "Bitte prüfen: Dienst ändern oder Haken entfernen, dann übernehmen."
-    static let foundNone = "Auf dem Foto wurden keine Dienste erkannt. Rahmen enger ziehen oder ein schärferes Foto nehmen."
+    static let foundNone = "Auf dem Foto wurden keine Dienste erkannt. Die Streifen prüfen oder ein schärferes Foto nehmen."
     static let take = "Übernehmen"
     static let cancel = "Abbrechen"
     static let noReader = "Das Lesen von Fotos ist auf dem Server nicht eingerichtet."
@@ -146,7 +154,7 @@ func kindColor(_ k: ShiftKind) -> Color {
     }
 }
 
-/** A marked box on the photo, in shares of its width and height. */
+/** A marked part of the photo, in shares of its width and height. */
 struct Band: Equatable {
     var x, y, w, h: CGFloat
 }
@@ -174,7 +182,7 @@ func stackBands(_ photo: UIImage, _ bands: [Band]) -> Data? {
     return image.jpegData(compressionQuality: 0.9)
 }
 
-private extension UIImage {
+extension UIImage {
     /** The picture drawn upright, so crop boxes match what the person sees. */
     func normalized() -> UIImage {
         if imageOrientation == .up { return self }
@@ -421,87 +429,159 @@ struct ShiftsView: View {
     }
 }
 
-/** Two boxes on the photo: the row with the days, then one's own row. Only these are sent. */
-private struct CropView: View {
+/**
+ * Two bands across the photo: the row with the days, then one's own row. A tap snaps a band to the table row under it,
+ * a large copy shows what will be read. Only these bands are sent.
+ */
+struct CropView: View {
     let photo: UIImage
     let reading: Bool
     let onCancel: () -> Void
     let onRead: ([Band]) -> Void
-    @State private var bands: [Band] = []
-    @State private var draft: Band?
+    private let upright: CGImage?
+    private let lines: [Double]
+    @State private var bands: [RowBand?]
+    @State private var step: Int
+    @State private var zoom: CGFloat = 2
+    @State private var width: CGFloat = 0
     @Environment(\.palette) private var p
+
+    init(photo: UIImage, reading: Bool, onCancel: @escaping () -> Void, onRead: @escaping ([Band]) -> Void, bands: [RowBand?] = [nil, nil], step: Int = 0) {
+        self.photo = photo
+        self.reading = reading
+        self.onCancel = onCancel
+        self.onRead = onRead
+        let cg = photo.normalized().cgImage
+        upright = cg
+        lines = cg.map { TableRows.lines(TableRows.darkness($0)) } ?? []
+        _bands = State(initialValue: bands)
+        _step = State(initialValue: step)
+    }
+
+    private var cur: RowBand? { bands[step] }
+    private func tint(_ i: Int) -> Color { (i == 0 ? p.primary : p.change).color }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(0..<2, id: \.self) { i in
                 HStack(spacing: 10) {
-                    Text(i < bands.count ? "✓" : "\(i + 1)").font(.swLabel)
-                        .foregroundStyle((i == bands.count ? p.primaryInk : PersonColors.ink).color)
+                    Text(i < step ? "✓" : "\(i + 1)").font(.swLabel)
+                        .foregroundStyle((i == step ? p.primaryInk : PersonColors.ink).color)
                         .frame(width: 28, height: 28)
-                        .background((i == bands.count ? p.primary.color : i < bands.count ? PersonColors.of("person-mint").color : p.field.color), in: Circle())
-                    Text(i == 0 ? ShiftText.markDays : ShiftText.markRow).font(.swLabel).foregroundStyle((i == bands.count ? p.ink : p.inkSoft).color)
+                        .background((i == step ? p.primary.color : i < step ? PersonColors.of("person-mint").color : p.field.color), in: Circle())
+                    Text(i == 0 ? ShiftText.markDays : ShiftText.markRow).font(.swLabel).foregroundStyle((i == step ? p.ink : p.inkSoft).color)
                 }
             }
-            Text(bands.count < 2 ? ShiftText.markHint : ShiftText.markedHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
-            Image(uiImage: photo).resizable().scaledToFit()
-                .overlay {
-                    GeometryReader { g in
-                        ZStack(alignment: .topLeading) {
-                            ForEach(Array(bands.enumerated()), id: \.offset) { i, b in box(b, g.size, i == 0 ? p.primary.color : p.change.color) }
-                            if let draft { box(draft, g.size, bands.isEmpty ? p.primary.color : p.change.color) }
-                            ForEach(Array(bands.enumerated()), id: \.offset) { i, b in
-                                Text(i == 0 ? ShiftText.boxDays : ShiftText.boxRow).font(.system(size: 11, weight: .heavy))
-                                    .foregroundStyle((i == 0 ? p.primaryInk : p.changeInk).color)
-                                    .padding(.horizontal, 6).padding(.vertical, 1)
-                                    .background((i == 0 ? p.primary : p.change).color)
-                                    .offset(x: b.x * g.size.width, y: max(0, b.y * g.size.height - 16))
-                            }
-                        }
-                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-                        .contentShape(Rectangle())
-                        .gesture(
-                            DragGesture(minimumDistance: 4)
-                                .onChanged { v in
-                                    guard bands.count < 2 else { return }
-                                    let s = v.startLocation, e = v.location
-                                    draft = Band(x: max(0, min(s.x, e.x)) / g.size.width, y: max(0, min(s.y, e.y)) / g.size.height,
-                                                 w: min(g.size.width, abs(e.x - s.x)) / g.size.width, h: min(g.size.height, abs(e.y - s.y)) / g.size.height)
-                                }
-                                .onEnded { _ in
-                                    if let d = draft, d.w > 0.02, d.h > 0.005, bands.count < 2 {
-                                        bands.append(Band(x: d.x, y: d.y, w: min(d.w, 1 - d.x), h: min(d.h, 1 - d.y)))
-                                    }
-                                    draft = nil
-                                }
-                        )
+            Text(ShiftText.markHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
+            HStack(spacing: 10) {
+                Spacer()
+                GhostButton("−") { zoom = max(1, zoom - 1) }.frame(width: 56).accessibilityLabel(ShiftText.zoomOut)
+                Text("\(Int(zoom))×").font(.swLabel)
+                GhostButton("+") { zoom = min(4, zoom + 1) }.frame(width: 56).accessibilityLabel(ShiftText.zoomIn)
+            }
+            photoView
+            if let cur {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ShiftText.preview).font(.swLabel)
+                    strip(cur)
+                    Text(step == 0 ? ShiftText.previewDays : ShiftText.previewRow).font(.swSmall).foregroundStyle(p.inkSoft.color)
+                    HStack(spacing: 8) {
+                        GhostButton(ShiftText.rowUp) { bands[step] = TableRows.step(lines, cur, -1) }
+                        GhostButton(ShiftText.rowDown) { bands[step] = TableRows.step(lines, cur, 1) }
+                    }
+                    HStack(spacing: 8) {
+                        GhostButton("↑") { bands[step] = TableRows.nudge(cur, -1) }.frame(width: 56).accessibilityLabel(ShiftText.bitUp)
+                        GhostButton("↓") { bands[step] = TableRows.nudge(cur, 1) }.frame(width: 56).accessibilityLabel(ShiftText.bitDown)
+                        Spacer()
                     }
                 }
-                .overlay(alignment: .bottom) {
-                    if bands.count < 2 {
-                        Text(bands.isEmpty ? ShiftText.nowDays : ShiftText.nowRow).font(.swLabel)
-                            .foregroundStyle((bands.isEmpty ? p.primaryInk : p.changeInk).color)
-                            .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 12)
-                            .background((bands.isEmpty ? p.primary : p.change).color, in: RoundedRectangle(cornerRadius: 10))
-                            .padding(8).allowsHitTesting(false)
+                .padding(12)
+                .background(p.surface.color, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(tint(step), lineWidth: 2))
+            } else {
+                Text(step == 0 ? ShiftText.nowDays : ShiftText.nowRow).font(.swLabel)
+                    .foregroundStyle((step == 0 ? p.primaryInk : p.changeInk).color)
+                    .frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 12)
+                    .background(tint(step), in: RoundedRectangle(cornerRadius: 10))
+            }
+            // One under the other at full width, so no label is squeezed.
+            VStack(spacing: 8) {
+                if step == 0 {
+                    PrimaryButton(ShiftText.next, enabled: cur != nil) { step = 1 }
+                } else {
+                    PrimaryButton(reading ? ShiftText.reading : ShiftText.read, enabled: cur != nil && bands[0] != nil && !reading) {
+                        let marked = bands.compactMap { $0 }
+                        guard marked.count == 2 else { return }
+                        onRead(marked.map { Band(x: 0, y: CGFloat($0.top), w: 1, h: CGFloat($0.bottom - $0.top)) })
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.rule.color))
-            WrapLayout(spacing: 8) {
-                if !bands.isEmpty { GhostButton(ShiftText.again) { bands.removeLast() } }
+                if step == 1 { GhostButton(ShiftText.backToDays) { step = 0 } }
                 GhostButton(ShiftText.cancel, action: onCancel)
-                PrimaryButton(reading ? ShiftText.reading : ShiftText.read, enabled: bands.count == 2 && !reading) { onRead(bands) }
             }
-            if bands.count < 2 { Text(bands.isEmpty ? ShiftText.needDays : ShiftText.needRow).font(.swSmall).foregroundStyle(p.inkSoft.color) }
+            if cur == nil { Text(step == 0 ? ShiftText.needDays : ShiftText.needRow).font(.swSmall).foregroundStyle(p.inkSoft.color) }
         }
         .padding(.top, 8)
     }
 
-    private func box(_ b: Band, _ size: CGSize, _ c: Color) -> some View {
-        Rectangle().fill(c.opacity(0.18))
-            .overlay(Rectangle().stroke(c, lineWidth: 3))
-            .frame(width: b.w * size.width, height: b.h * size.height)
-            .offset(x: b.x * size.width, y: b.y * size.height)
+    /** The photo, enlarged by `zoom`, scrolling both ways inside a frame; a tap sets the band of the current step. */
+    private var photoView: some View {
+        let aspect = photo.size.width > 0 ? photo.size.height / photo.size.width : 1
+        let w = max(1, width) * zoom
+        let h = w * aspect
+        return ScrollView([.horizontal, .vertical]) {
+            Image(uiImage: photo).resizable()
+                .frame(width: w, height: h)
+                .overlay(alignment: .topLeading) {
+                    ZStack(alignment: .topLeading) {
+                        ForEach(0..<2, id: \.self) { i in
+                            if let b = bands[i] {
+                                let top = CGFloat(b.top) * h, bh = CGFloat(b.bottom - b.top) * h
+                                Rectangle().fill(tint(i).opacity(0.2))
+                                    .overlay(alignment: .top) { Rectangle().fill(tint(i)).frame(height: 3) }
+                                    .overlay(alignment: .bottom) { Rectangle().fill(tint(i)).frame(height: 3) }
+                                    .frame(width: w, height: bh)
+                                    .offset(y: top)
+                                Text(i == 0 ? ShiftText.boxDays : ShiftText.boxRow).font(.system(size: 11, weight: .heavy))
+                                    .foregroundStyle((i == 0 ? p.primaryInk : p.changeInk).color)
+                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                    .background(tint(i))
+                                    .offset(y: max(0, top - 16))
+                            }
+                        }
+                    }
+                    .frame(width: w, height: h, alignment: .topLeading)
+                    .allowsHitTesting(false)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture(coordinateSpace: .local) { at in
+                    guard h > 0 else { return }
+                    bands[step] = TableRows.rowAt(lines, min(1, max(0, Double(at.y / h))))
+                }
+                .accessibilityIdentifier("shift-photo")
+        }
+        .frame(height: min(480, h))
+        .frame(maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(p.rule.color))
+    }
+
+    /** The band drawn large: a fixed height, as wide as it needs, scrolls sideways. */
+    private func strip(_ b: RowBand) -> some View {
+        let stripH: CGFloat = 52
+        let piece: UIImage? = upright.flatMap { cg in
+            let y = Int((b.top * Double(cg.height)).rounded())
+            let hh = max(1, Int(((b.bottom - b.top) * Double(cg.height)).rounded()))
+            return cg.cropping(to: CGRect(x: 0, y: y, width: cg.width, height: min(hh, cg.height - y))).map { UIImage(cgImage: $0) }
+        }
+        return ScrollView(.horizontal) {
+            if let piece, piece.size.height > 0 {
+                Image(uiImage: piece).resizable().frame(width: stripH * piece.size.width / piece.size.height, height: stripH)
+            }
+        }
+        .frame(height: stripH)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 6))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }
 

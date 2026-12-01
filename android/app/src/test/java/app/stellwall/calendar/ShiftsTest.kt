@@ -7,6 +7,14 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.geometry.Offset
 import app.stellwall.api.ApiClient
 import app.stellwall.api.ApiException
 import app.stellwall.api.Contract
@@ -157,6 +165,43 @@ class ShiftsScreenTest {
         val out = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
         assertEquals(800, out.width)
         assertEquals(150, out.height)
+    }
+
+    /** A made-up plan: a header with the days, then nine rows, with printed lines between them. */
+    private fun plan(): Bitmap {
+        val b = Bitmap.createBitmap(1200, 600, Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(b)
+        c.drawColor(android.graphics.Color.rgb(251, 250, 246))
+        val ink = android.graphics.Paint().apply { color = android.graphics.Color.rgb(30, 30, 30); textSize = 16f; isAntiAlias = true }
+        val top = 60f
+        val rh = 50f
+        c.drawText("Name", 20f, top + 32, ink)
+        for (d in 1..31) c.drawText("$d", 140f + (d - 1) * 34, top + 32, ink)
+        for (r in 0 until 9) c.drawText(if (r == 3) "Du" else "Person ${'A' + r}", 20f, top + rh * (r + 1) + 32, ink)
+        for (r in 0..10) c.drawRect(10f, top + rh * r, 1190f, top + rh * r + 3, ink)
+        return b
+    }
+
+    @Test fun `a tap on the photo snaps a band to the row, shown large`() {
+        var sent: List<Band>? = null
+        compose.setContent { StellwallTheme(world = "salbei", dark = false) { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(16.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) { Crop(plan(), false, {}) { sent = it } } } }
+        val photo = compose.onNodeWithTag("shift-photo")
+        // The header lies between the lines at 60 and 110 of 600.
+        photo.performTouchInput { click(Offset(width * 0.1f, height * (85f / 600))) }
+        compose.onNodeWithText(ShiftText.PREVIEW_DAYS).assertExists()
+        compose.onNodeWithText(ShiftText.NEXT).performScrollTo().performClick()
+        photo.performScrollTo()
+        // "Du" lies between 260 and 310.
+        photo.performTouchInput { click(Offset(width * 0.1f, height * (285f / 600))) }
+        compose.onRoot().captureRoboImage("src/test/screenshots/shifts-photo.png")
+        compose.onNodeWithText(ShiftText.READ).performScrollTo().performClick()
+        val bands = sent!!
+        assertEquals(2, bands.size)
+        assertEquals(0f, bands[0].x)
+        assertEquals(1f, bands[0].w)
+        assertEquals(61.5f / 600, bands[0].y, 0.004f)
+        assertEquals(261.5f / 600, bands[1].y, 0.004f)
+        assertEquals(50f / 600, bands[1].h, 0.004f)
     }
 
     @Test fun `tapping days on the plan`() {
