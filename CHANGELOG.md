@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.20] - 2026-12-01
+
 ### Fixed
 
 - Duty plan photo (web, Android, iPhone): the two steps show which one is next and which are done, the current step stands on the photo itself, each box is labelled ("Tage", "Deine Zeile"), and the page says what is still missing before "Lesen" works.
