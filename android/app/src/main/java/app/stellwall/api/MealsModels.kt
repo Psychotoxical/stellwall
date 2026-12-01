@@ -33,6 +33,13 @@ data class Recipe(
 @Serializable
 data class Meal(val date: String, val recipe: RecipeRef?, val text: String?, val cookId: String?, val servings: Int, val updatedBy: String)
 
+/** A meal taken to another day: [swapped] when the meal planned there took its place. */
+@Serializable
+data class MealMove(val swapped: Boolean, val meals: List<Meal>)
+
+@Serializable
+data class MoveRequest(val from: String, val to: String)
+
 /** What a meal is saved as; exactly one of [recipe] and [text] is set. Nulls are sent, the server wants both keys. */
 @Serializable
 data class MealBody(val recipe: RecipeRef?, val text: String?, val cookId: String?, val servings: Int)

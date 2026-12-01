@@ -95,6 +95,27 @@ export async function mealRoutes(app: FastifyInstance, opts: { db: Db; now: () =
     return dto(row!);
   });
 
+  // A meal to another day: onto a free day it moves, onto a planned day the two swap places. Cook and servings go with it.
+  app.post("/api/meals/move", { preHandler: requireMember }, async (req, reply) => {
+    const b = z.object({ from: dateSchema, to: dateSchema }).refine((x) => x.from !== x.to).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: "invalid_input" });
+    const { from, to } = b.data;
+    const result = await db.transaction(async (tx) => {
+      const rows = await tx.select().from(mealPlan).where(inArray(mealPlan.date, [from, to])).for("update");
+      const a = rows.find((r) => r.date === from);
+      const other = rows.find((r) => r.date === to);
+      if (!a) return null;
+      await tx.delete(mealPlan).where(inArray(mealPlan.date, [from, to]));
+      const stamp = { updatedBy: req.member!.id, updatedAt: now() };
+      const moved = [{ ...a, ...stamp, date: to }, ...(other ? [{ ...other, ...stamp, date: from }] : [])];
+      const out = await tx.insert(mealPlan).values(moved).returning();
+      return { swapped: !!other, meals: out.sort((x, y) => x.date.localeCompare(y.date)).map(dto) };
+    });
+    if (!result) return reply.code(404).send({ error: "not_found" });
+    notify.meals();
+    return result;
+  });
+
   app.delete("/api/meals/:date", { preHandler: requireMember }, async (req, reply) => {
     const p = z.object({ date: dateSchema }).safeParse(req.params);
     if (!p.success) return reply.code(400).send({ error: "invalid_input" });

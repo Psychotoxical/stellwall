@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.geometry.Offset
 import app.stellwall.api.Member
 import app.stellwall.calendar.FakeCalendar
 import app.stellwall.start.StartModel
@@ -49,6 +52,26 @@ class MealsScreenTest {
         // The picture before the tap: a tap leaves a ripple that differs between machines.
         compose.onRoot().captureRoboImage("src/test/screenshots/recipe.png")
         compose.onNode(hasText("Reis kochen.") and androidx.compose.ui.test.isToggleable()).performClick().assertIsOn()
+    }
+
+    @Test fun `a long press lifts a meal and it is dropped on another day`() {
+        val f = FakeMeals()
+        val m = MealsModel(f, today = { day })
+        compose.setContent { StellwallTheme(world = "pfirsich", dark = false) { MealsArea(m, f) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Sam kocht")).fetchSemanticsNodes().isNotEmpty() }
+        val mon = compose.onNodeWithTag("meal-2026-11-30")
+        val rowH = mon.fetchSemanticsNode().size.height.toFloat()
+        mon.performTouchInput {
+            down(center)
+            advanceEventTime(900)
+            moveBy(Offset(0f, rowH * 0.6f))
+            moveBy(Offset(0f, rowH * 0.8f))
+        }
+        compose.onNodeWithText(MealText.DROP_NEXT_WEEK).assertExists()
+        mon.performTouchInput { up() }
+        compose.waitUntil(5_000) { f.calls.any { it.startsWith("move:") } }
+        org.junit.Assert.assertEquals("move:2026-11-30:2026-12-01", f.calls.first { it.startsWith("move:") })
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText(MealText.UNDO)).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test fun `the recipe book opens a recipe without a day, shops for it and plans it`() {

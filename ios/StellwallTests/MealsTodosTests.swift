@@ -11,6 +11,13 @@ final class FakeMeals: MealsAPI {
     }
     func saveMeal(date: String, recipe: RecipeRef?, text: String?, cookId: String?, servings: Int) async throws { saved.append("\(date):\(recipe?.slug ?? "-"):\(text ?? "-"):\(servings)") }
     func deleteMeal(date: String) async throws {}
+    var moves: [String] = []
+    func moveMeal(from: String, to: String) async throws -> MealMove {
+        moves.append("\(from):\(to)")
+        let a = Meal(date: to, recipe: RecipeRef(id: "r1", slug: "gemuese-pfanne", name: "Gemüsepfanne"), text: nil, cookId: "sam", servings: 2, updatedBy: "me")
+        if to == "2026-12-01" { return MealMove(swapped: true, meals: [Meal(date: from, recipe: nil, text: "Pizza bestellen", cookId: nil, servings: 4, updatedBy: "me"), a]) }
+        return MealMove(swapped: false, meals: [a])
+    }
     func recipes(_ q: String) async throws -> [RecipeSummary] { [RecipeSummary(id: "r1", slug: "gemuese-pfanne", name: "Gemüsepfanne", servings: 2, hasImage: false)] }
     func recipe(_ slug: String) async throws -> Recipe { try JSONDecoder().decode(Recipe.self, from: Contract.load("recipe").body) }
     func recipeImage(_ id: String) async throws -> Data { Data() }
@@ -169,6 +176,32 @@ final class MealsTodosTests: XCTestCase {
         snap(AddRecipeSheet(api: FakeMeals()) { _ in }, world: "psysonic", dark: true, named: "add-recipe-dark")
         let r = try! APIClient.decoder.decode(Recipe.self, from: Contract.load("recipe-categories-set").body)
         snap(CategorySheet(api: FakeMeals(), recipe: r, preset: [RecipeCategory(id: "c-backen", slug: "backen", name: "Backen"), RecipeCategory(id: "c-indisch", slug: "indisch", name: "Indisch")]) { _ in }, world: "salbei", named: "recipe-categories")
+    }
+
+    func testAMealMovesSwapsAndTheNotePutsItBack() async {
+        let f = FakeMeals()
+        let m = MealsModel(api: f, today: { Day(2026, 11, 30) })
+        await m.load()
+        await m.move(Day(2026, 11, 30), Day(2026, 12, 3))
+        XCTAssertEqual(m.undo?.text, "Gemüsepfanne jetzt am Do, 3.12.")
+        await m.move(Day(2026, 11, 30), Day(2026, 12, 1))
+        XCTAssertEqual(m.undo?.text, "Getauscht: Gemüsepfanne und Pizza bestellen")
+        await m.undoMove()
+        XCTAssertNil(m.undo)
+        XCTAssertEqual(f.moves, ["2026-11-30:2026-12-03", "2026-11-30:2026-12-01", "2026-12-01:2026-11-30"])
+    }
+
+    func testAMoveParsesAsTheServerSendsIt() throws {
+        let r = try APIClient.decoder.decode(MealMove.self, from: Contract.load("meal-moved").body)
+        XCTAssertTrue(r.swapped)
+        XCTAssertEqual(r.meals.map(\.text), ["Reste", nil])
+        XCTAssertEqual(r.meals[1].recipe?.name, "Gemüsepfanne")
+    }
+
+    func testTheMealSheetOffersToMoveTheMeal() async {
+        let m = MealsModel(api: FakeMeals(), today: { Day(2026, 11, 30) })
+        await m.load()
+        snap(MealSheet(model: m, date: Day(2026, 11, 30), meal: m.meals[Day(2026, 11, 30)]), world: "sonne", named: "meal-sheet")
     }
 
     func testMealsPicture() async {

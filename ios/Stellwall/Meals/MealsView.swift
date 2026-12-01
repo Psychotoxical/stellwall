@@ -35,6 +35,7 @@ struct MealsView: View {
     var onRecipes: () -> Void = {}
     @State private var editing: EditDay?
     @State private var shopping: [Day]?
+    @State private var target: Day?
     @Environment(\.palette) private var p
 
     struct EditDay: Identifiable { let date: Day; var id: String { date.description } }
@@ -58,6 +59,7 @@ struct MealsView: View {
                         dayRow(d)
                     }
                 }
+                if !model.meals.isEmpty { Text(MealText.dragHint).font(.swSmall).foregroundStyle(p.inkSoft.color) }
                 PrimaryButton(MealText.shopWeek) { shopping = model.days }
                 GhostButton(MealText.recipes, action: onRecipes)
                 GhostButton(MealText.staples, action: onPantry)
@@ -68,7 +70,25 @@ struct MealsView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
         .task { await model.load() }
-        .sheet(item: $editing) { e in MealSheet(model: model, date: e.date, meal: model.meals[e.date]).environment(\.palette, p) }
+        .overlay(alignment: .bottom) {
+            if let u = model.undo {
+                HStack(spacing: 12) {
+                    Text(u.text).font(.swBody).foregroundStyle(p.boardInk.color).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { Task { await model.undoMove() } } label: {
+                        Text(MealText.undo).font(.swLabel).foregroundStyle(p.board.color).padding(.horizontal, 14).frame(minHeight: 44)
+                            .background(p.boardInk.color, in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 8)
+                .background(p.board.color, in: RoundedRectangle(cornerRadius: 14))
+                .padding(16)
+                .task(id: u.text) { try? await Task.sleep(for: .seconds(8)); model.dismissUndo() }
+            }
+        }
+        .sheet(item: $editing) { e in
+            MealSheet(model: model, date: e.date, meal: model.meals[e.date], onMove: { to in editing = nil; Task { await model.move(e.date, to) } }).environment(\.palette, p)
+        }
         .sheet(isPresented: Binding(get: { shopping != nil }, set: { if !$0 { shopping = nil } })) {
             ShopSheet(api: model.api, dates: shopping ?? [], servings: nil, onOpenList: { id in shopping = nil; onOpenList(id) }).environment(\.palette, p)
         }
@@ -103,13 +123,69 @@ struct MealsView: View {
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(d == model.today ? p.field.color : p.surface.color)
+        .background(target == d ? p.primary.color.opacity(0.14) : d == model.today ? p.field.color : p.surface.color)
+        .overlay { if target == d { Rectangle().stroke(p.primary.color, lineWidth: 3) } }
+        .modifier(MealDrag(day: d, planned: m != nil, label: what ?? ""))
+        // A day takes a meal dragged onto it; a planned day swaps with it.
+        .dropDestination(for: String.self) { items, _ in
+            guard let s = items.first, let from = Day(s), from != d else { return false }
+            Task { await model.move(from, d) }
+            return true
+        } isTargeted: { on in if on { target = d } else if target == d { target = nil } }
         .swipeRow(trailing: m == nil ? nil : SwipeAction(label: MealText.remove, symbol: "trash", danger: true) { Task { _ = await model.remove(d) } })
         // A long press takes the day's meal out without opening the sheet.
         .contextMenu {
             if m != nil {
+                Button { Task { await model.move(d, d.plus(days: 1)) } } label: { Label(MealText.toTomorrow, systemImage: "arrow.down") }
                 Button(role: .destructive) { Task { _ = await model.remove(d) } } label: { Label(MealText.remove, systemImage: "trash") }
             }
+        }
+    }
+}
+
+/** A planned day can be lifted with a long press and dragged onto another day. */
+private struct MealDrag: ViewModifier {
+    let day: Day
+    let planned: Bool
+    let label: String
+    @Environment(\.palette) private var p
+
+    func body(content: Content) -> some View {
+        if planned {
+            content.draggable(day.description) {
+                Text(label).font(.swLabel).foregroundStyle(p.ink.color).padding(.horizontal, 18).padding(.vertical, 14)
+                    .background(p.surface.color, in: RoundedRectangle(cornerRadius: 14))
+            }
+        } else {
+            content
+        }
+    }
+}
+
+/** Where a planned meal can go from its sheet: tomorrow first (left-overs), the other days of its week, or the next week. */
+struct MoveChoices: View {
+    let date: Day
+    let onMove: (Day) -> Void
+    @State private var later = false
+    @Environment(\.palette) private var p
+
+    var body: some View {
+        let start = date.weekStart
+        let tomorrow = date.plus(days: 1)
+        let week = (0..<7).map { start.plus(days: $0) }.filter { $0 != date && $0 != tomorrow }
+        let next = (7..<14).map { start.plus(days: $0) }.filter { $0 != tomorrow }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(MealText.moveTo).font(.swLabel).foregroundStyle(p.ink.color)
+            WrapLayout(spacing: 8) {
+                Chip(text: MealText.tomorrow, on: true) { onMove(tomorrow) }
+                ForEach(week, id: \.self) { d in Chip(text: MealText.chipDay(d), on: false) { onMove(d) } }
+                if later {
+                    ForEach(next, id: \.self) { d in Chip(text: MealText.chipDay(d), on: false) { onMove(d) } }
+                } else {
+                    Chip(text: MealText.nextWeek, on: false) { later = true }
+                }
+            }
+            Text(MealText.moveHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
         }
     }
 }
@@ -119,6 +195,7 @@ struct MealSheet: View {
     let model: MealsModel
     let date: Day
     let meal: Meal?
+    var onMove: (Day) -> Void = { _ in }
     @State private var d: MealDraft
     @State private var q = ""
     @State private var recipes: [RecipeSummary] = []
@@ -129,10 +206,11 @@ struct MealSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.palette) private var p
 
-    init(model: MealsModel, date: Day, meal: Meal?) {
+    init(model: MealsModel, date: Day, meal: Meal?, onMove: @escaping (Day) -> Void = { _ in }) {
         self.model = model
         self.date = date
         self.meal = meal
+        self.onMove = onMove
         _d = State(initialValue: model.draft(meal))
     }
 
@@ -148,6 +226,7 @@ struct MealSheet: View {
                     }
                 }
             }
+            if meal != nil { MoveChoices(date: date, onMove: onMove) }
             WrapLayout(spacing: 8) {
                 Chip(text: MealText.recipe, on: !showText) { d.useText = false }
                 Chip(text: MealText.freeText, on: showText) { d.useText = true }

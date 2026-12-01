@@ -9,6 +9,19 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Box
@@ -126,8 +139,22 @@ fun MealsScreen(model: MealsModel, api: MealsApi, live: Flow<LiveEvent>, onCook:
     LaunchedEffect(model, live) { live.collect { model.onLive(it) } }
     val p = LocalPalette.current
     val today = s.today
+    // Dragging a planned day: where each day sits on screen, where the finger is, and the day under it.
+    val bounds = remember { mutableStateMapOf<LocalDate, Rect>() }
+    var dropBox by remember { mutableStateOf<Rect?>(null) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var dragFrom by remember { mutableStateOf<LocalDate?>(null) }
+    var finger by remember { mutableStateOf(Offset.Zero) }
+    val nextMonday = s.week.plusWeeks(1)
+    val over: LocalDate? = dragFrom?.let {
+        if (dropBox?.contains(finger) == true) nextMonday else bounds.entries.firstOrNull { (_, r) -> r.contains(finger) }?.key
+    }
+    val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    LaunchedEffect(s.undo) { if (s.undo != null) { delay(8000); model.dismissUndo() } }
 
     RefreshPage({ model.load() }) {
+        Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInRoot().topLeft }) {
         Column(Modifier.fillMaxSize().background(p.ground).verticalScroll(rememberScrollState()).padding(16.dp)) {
         PageHead(title = MealText.TITLE, sub = MealText.PAGE)
         // The week on its own line, the arrows below: also fits a small phone with large text.
@@ -146,7 +173,31 @@ fun MealsScreen(model: MealsModel, api: MealsApi, live: Flow<LiveEvent>, onCook:
                 if (n > 0) RowDivider()
                 val m = s.meals[d]
                 val cook = m?.cookId?.let { id -> s.members.firstOrNull { it.id == id } }
-                Row(Modifier.fillMaxWidth().background(if (d == today) p.field else p.surface), verticalAlignment = Alignment.CenterVertically) {
+                val lifted = dragFrom == d
+                val target = dragFrom != null && over == d && dragFrom != d
+                Row(
+                    Modifier.fillMaxWidth().testTag("meal-$d").onGloballyPositioned { bounds[d] = it.boundsInRoot() }
+                        .background(if (target) p.primary.copy(alpha = 0.14f) else if (d == today) p.field else p.surface)
+                        .then(if (target) Modifier.border(3.dp, p.primary) else Modifier)
+                        .then(if (lifted) Modifier.background(p.field.copy(alpha = 0.6f)) else Modifier)
+                        .then(
+                            if (m == null) Modifier else Modifier.pointerInput(d) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { o -> haptic.performHapticFeedback(HapticFeedbackType.LongPress); finger = (bounds[d]?.topLeft ?: Offset.Zero) + o; dragFrom = d },
+                                    onDrag = { change, delta -> change.consume(); finger += delta },
+                                    onDragEnd = {
+                                        val from = dragFrom
+                                        val to = if (dropBox?.contains(finger) == true) nextMonday else bounds.entries.firstOrNull { (_, r) -> r.contains(finger) }?.key
+                                        dragFrom = null
+                                        dropBox = null
+                                        if (from != null && to != null && to != from) scope.launch { model.move(from, to) }
+                                    },
+                                    onDragCancel = { dragFrom = null; dropBox = null },
+                                )
+                            },
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Row(
                         Modifier.weight(1f).heightIn(min = 64.dp).clickable(role = Role.Button) { edit = d }
                             .semantics { contentDescription = "${MealText.dayName(d)}, ${MealText.LUNCH}: ${m?.let { it.recipe?.name ?: it.text } ?: MealText.NOTHING}" }
@@ -174,14 +225,46 @@ fun MealsScreen(model: MealsModel, api: MealsApi, live: Flow<LiveEvent>, onCook:
                 }
             }
         }
+        if (s.meals.isNotEmpty()) Text(MealText.DRAG_HINT, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(top = 8.dp))
         PrimaryButton(MealText.SHOP_WEEK, { shop = s.days }, Modifier.fillMaxWidth().padding(top = 14.dp))
         GhostButton(MealText.RECIPES, onRecipes, Modifier.fillMaxWidth().padding(top = 8.dp))
         GhostButton(MealText.STAPLES, onPantry, Modifier.fillMaxWidth().padding(top = 8.dp))
+        // Room for the note at the bottom, so it never covers the last button.
+        if (s.undo != null) Box(Modifier.heightIn(min = 72.dp))
     }
+        if (dragFrom != null) {
+            val onZone = over == nextMonday
+            Box(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp).heightIn(min = 56.dp)
+                    .onGloballyPositioned { dropBox = it.boundsInRoot() }
+                    .clip(RoundedCornerShape(14.dp)).background(if (onZone) p.primary.copy(alpha = 0.14f) else p.surface).border(2.dp, p.primary, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) { Text(MealText.DROP_NEXT_WEEK, style = MaterialTheme.typography.titleSmall, color = p.primary) }
+            val name = s.meals[dragFrom]?.let { it.recipe?.name ?: it.text }.orEmpty()
+            val at = finger - origin
+            Box(
+                Modifier.offset { IntOffset((at.x - with(density) { 60.dp.toPx() }).toInt(), (at.y - with(density) { 36.dp.toPx() }).toInt()) }
+                    .clip(RoundedCornerShape(14.dp)).background(p.surface).border(1.dp, p.rule, RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+            ) { Text(name, style = MaterialTheme.typography.titleSmall, color = p.ink, maxLines = 1) }
+        }
+        s.undo?.let { u ->
+            Row(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(16.dp).clip(RoundedCornerShape(14.dp)).background(p.board).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(u.text, style = MaterialTheme.typography.bodyMedium, color = p.boardInk, modifier = Modifier.weight(1f))
+                Box(
+                    Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).background(p.boardInk).clickable(role = Role.Button) { scope.launch { model.undoMove() } }.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(MealText.UNDO, style = MaterialTheme.typography.labelLarge, color = p.board) }
+            }
+        }
+        }
     }
 
     edit?.let { d ->
-        MealSheet(model, d, s.meals[d], s.members, api, onClose = { edit = null })
+        MealSheet(model, d, s.meals[d], s.members, api, onClose = { edit = null }, onMove = { to -> edit = null; scope.launch { model.move(d, to) } })
     }
     shop?.let { dates -> ShopSheet(api, dates, null, onClose = { shop = null }, onOpenList = { shop = null; onOpenList(it) }) }
 }
@@ -212,7 +295,7 @@ private object ImageCache {
 }
 
 @Composable
-private fun MealSheet(model: MealsModel, date: LocalDate, meal: Meal?, members: List<app.stellwall.api.Member>, api: MealsApi, onClose: () -> Unit) {
+private fun MealSheet(model: MealsModel, date: LocalDate, meal: Meal?, members: List<app.stellwall.api.Member>, api: MealsApi, onClose: () -> Unit, onMove: (LocalDate) -> Unit = {}) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     var d by remember(meal) { mutableStateOf(model.draft(meal)) }
@@ -235,6 +318,7 @@ private fun MealSheet(model: MealsModel, date: LocalDate, meal: Meal?, members: 
     }) {
         // At the top: the recipe list below can be long, and this is what people come to change.
         if (meal != null) GhostButton(MealText.REMOVE, { scope.launch { error = model.remove(date); if (error == null) onClose() } }, Modifier.fillMaxWidth(), danger = true)
+        if (meal != null) MoveChoices(date, onMove)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             for ((text, on) in listOf(MealText.RECIPE to !showText, MealText.FREE_TEXT to showText)) {
                 Box(
@@ -683,4 +767,36 @@ private fun AddRecipeSheet(api: MealsApi, onClose: () -> Unit, onMade: (RecipeSu
         }, Modifier.fillMaxWidth(), enabled = ready && !busy)
         GhostButton(MealText.CANCEL, onClose, Modifier.fillMaxWidth())
     }
+}
+
+/** Where a planned meal can go from its sheet: tomorrow first (left-overs), the other days of its week, or the next week. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun MoveChoices(date: LocalDate, onMove: (LocalDate) -> Unit) {
+    val p = LocalPalette.current
+    var later by remember(date) { mutableStateOf(false) }
+    val start = Days.weekStart(date)
+    val tomorrow = date.plusDays(1)
+    val week = (0L until 7L).map { start.plusDays(it) }.filter { it != date && it != tomorrow }
+    val next = (7L until 14L).map { start.plusDays(it) }.filter { it != tomorrow }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(MealText.MOVE_TO, style = MaterialTheme.typography.titleSmall, color = p.ink)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MoveChip(MealText.TOMORROW, true) { onMove(tomorrow) }
+            week.forEach { d -> MoveChip(MealText.chipDay(d), false) { onMove(d) } }
+            if (!later) MoveChip(MealText.NEXT_WEEK, false) { later = true }
+            else next.forEach { d -> MoveChip(MealText.chipDay(d), false) { onMove(d) } }
+        }
+        Text(MealText.MOVE_HINT, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+    }
+}
+
+@Composable
+private fun MoveChip(text: String, main: Boolean, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Box(
+        Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(50)).background(if (main) p.primary else p.surface)
+            .border(1.dp, if (main) p.primary else p.rule, RoundedCornerShape(50)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, style = MaterialTheme.typography.labelLarge, color = if (main) p.primaryInk else p.ink) }
 }

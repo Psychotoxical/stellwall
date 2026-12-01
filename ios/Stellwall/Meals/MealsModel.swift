@@ -11,6 +11,10 @@ struct Recipe: Codable, Equatable { let id: String; let slug: String; let name: 
 
 /** Lunch on one day: a recipe from Mealie or a free text. */
 struct Meal: Codable, Equatable { let date: String; let recipe: RecipeRef?; let text: String?; let cookId: String?; let servings: Int; let updatedBy: String }
+/** A meal taken to another day: `swapped` when the meal planned there took its place. */
+struct MealMove: Codable, Equatable { let swapped: Bool; let meals: [Meal] }
+/** The last move, to put back from the note below the week. */
+struct MoveNote: Equatable { let text: String; let from: Day; let to: Day }
 
 struct ShopLine: Codable, Equatable, Hashable {
     let food: String
@@ -40,6 +44,7 @@ protocol MealsAPI {
     func meals(week: String) async throws -> [Meal]
     func saveMeal(date: String, recipe: RecipeRef?, text: String?, cookId: String?, servings: Int) async throws
     func deleteMeal(date: String) async throws
+    func moveMeal(from: String, to: String) async throws -> MealMove
     func recipes(_ q: String) async throws -> [RecipeSummary]
     func recipe(_ slug: String) async throws -> Recipe
     func recipeImage(_ id: String) async throws -> Data
@@ -59,6 +64,7 @@ extension MealsAPI {
     func shopRecipe(slug: String, servings: Int) async throws -> ShopPreview { throw APIError(status: 500, code: "unsupported") }
     func importRecipe(url: String?, text: String?, images: [Data]) async throws -> RecipeSummary { throw APIError(status: 500, code: "unsupported") }
     func categories() async throws -> [RecipeCategory] { [] }
+    func moveMeal(from: String, to: String) async throws -> MealMove { throw APIError(status: 500, code: "unsupported") }
     func setCategories(slug: String, ids: [String]) async throws -> Recipe { throw APIError(status: 500, code: "unsupported") }
 }
 
@@ -73,6 +79,9 @@ extension APIClient: MealsAPI {
     }
 
     func deleteMeal(date: String) async throws { try await send("DELETE", "api/meals/\(date)") }
+    func moveMeal(from: String, to: String) async throws -> MealMove {
+        try APIClient.decoder.decode(MealMove.self, from: try await send("POST", "api/meals/move", body: try APIClient.encoder.encode(["from": from, "to": to])))
+    }
     func recipes(_ q: String) async throws -> [RecipeSummary] { try await json([RecipeSummary].self, "GET", "api/recipes", query: [("q", q)]) }
     func recipe(_ slug: String) async throws -> Recipe { try await json(Recipe.self, "GET", "api/recipes/\(slug)") }
     func recipeImage(_ id: String) async throws -> Data { try await send("GET", "api/recipes/\(id)/image") }
@@ -248,6 +257,17 @@ enum MealText {
 
     static func error(_ e: Error) -> String { (e as? APIError).flatMap { errors[$0.code] } ?? generic }
     static func dayName(_ d: Day) -> String { d.format("EEEE, d.M.") }
+    static func shortDay(_ d: Day) -> String { "\(Days.weekdayShort(d)), \(d.day).\(d.format("M"))." }
+    static func chipDay(_ d: Day) -> String { "\(Days.weekdayShort(d)) \(d.day)." }
+    static let moveTo = "Verschieben auf"
+    static let tomorrow = "Morgen"
+    static let toTomorrow = "Auf morgen verschieben"
+    static let nextWeek = "Nächste Woche …"
+    static let moveHint = "Ist der Tag belegt, tauschen die beiden Essen."
+    static let dragHint = "Gedrückt halten und auf einen anderen Tag ziehen."
+    static let undo = "Rückgängig"
+    static func moved(_ what: String, _ day: String) -> String { "\(what) jetzt am \(day)" }
+    static func swapped(_ a: String, _ b: String) -> String { "Getauscht: \(a) und \(b)" }
 }
 
 /** What the meal sheet holds. */
@@ -261,6 +281,7 @@ final class MealsModel {
     private(set) var meals: [Day: Meal] = [:]
     private(set) var members: [Member] = []
     var error: String?
+    private(set) var undo: MoveNote?
     let api: MealsAPI
     private let todayFn: () -> Day
 
@@ -313,6 +334,33 @@ final class MealsModel {
     }
 
     func remove(_ date: Day) async -> String? { await run { try await api.deleteMeal(date: date.description) } }
+
+    /** The meal of `from` to `to`; a meal planned there swaps places with it. The note offers to put it back. */
+    @discardableResult
+    func move(_ from: Day, _ to: Day) async -> String? {
+        guard from != to else { return nil }
+        var note: MoveNote?
+        let err = await run {
+            let r = try await api.moveMeal(from: from.description, to: to.description)
+            let a = r.meals.first { $0.date == to.description }
+            let b = r.meals.first { $0.date == from.description }
+            let name = { (m: Meal) in m.recipe?.name ?? m.text ?? "" }
+            if r.swapped, let a, let b { note = MoveNote(text: MealText.swapped(name(a), name(b)), from: from, to: to) }
+            else { note = MoveNote(text: MealText.moved(a.map(name) ?? "", MealText.shortDay(to)), from: from, to: to) }
+        }
+        undo = note
+        return err
+    }
+
+    /** Puts the last move back. */
+    @discardableResult
+    func undoMove() async -> String? {
+        guard let n = undo else { return nil }
+        undo = nil
+        return await run { _ = try await api.moveMeal(from: n.to.description, to: n.from.description) }
+    }
+
+    func dismissUndo() { undo = nil }
 
     func search(_ q: String) async -> (recipes: [RecipeSummary], error: String?) {
         do { return (try await api.recipes(q.trimmingCharacters(in: .whitespaces)), nil) } catch { return ([], MealText.error(error)) }

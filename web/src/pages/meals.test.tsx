@@ -36,6 +36,38 @@ describe("meal plan page", () => {
     expect(screen.getAllByRole("button", { name: new RegExp(de.meals.nothing) }).length).toBe(5);
   });
 
+  it("a meal goes to tomorrow from its sheet, and the note puts it back", async () => {
+    const tue = addDays(monday, 1);
+    const moved = { swapped: false, meals: [{ date: tue, recipe: null, text: "Reste", cookId: null, servings: 2, updatedBy: "a1" }] };
+    const calls = fakeApi(base([{ date: monday, recipe: null, text: "Reste", cookId: null, servings: 2, updatedBy: "a1" }], { "POST /api/meals/move": () => ({ status: 200, body: moved }) }));
+    renderAt("/essen");
+    fireEvent.click(await screen.findByRole("button", { name: /Reste/ }));
+    fireEvent.click(await screen.findByRole("button", { name: de.meals.tomorrow }));
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /api/meals/move")?.body).toEqual({ from: monday, to: tue }));
+    fireEvent.click(await screen.findByRole("button", { name: de.meals.undo }));
+    await waitFor(() => expect(calls.filter((c) => c.key === "POST /api/meals/move").map((c) => c.body)).toEqual([{ from: monday, to: tue }, { from: tue, to: monday }]));
+  });
+
+  it("a meal is dragged onto another day with the mouse", async () => {
+    const wed = addDays(monday, 2);
+    const calls = fakeApi(base([{ date: monday, recipe: veg, text: null, cookId: null, servings: 4, updatedBy: "a1" }], { "POST /api/meals/move": () => ({ status: 200, body: { swapped: false, meals: [{ date: wed, recipe: veg, text: null, cookId: null, servings: 4, updatedBy: "a1" }] } }) }));
+    renderAt("/essen");
+    const row = (await screen.findByText("Gemüsepfanne")).closest("li")!;
+    const target = document.querySelector(`li[data-drop="${wed}"]`)!;
+    document.elementFromPoint = vi.fn(() => target);
+    fireEvent.pointerDown(row, { button: 0, pointerType: "mouse", clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 60 });
+    fireEvent.pointerMove(window, { clientX: 10, clientY: 140 });
+    expect(target).toHaveClass("is-target");
+    fireEvent.pointerUp(window, { clientX: 10, clientY: 140 });
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /api/meals/move")?.body).toEqual({ from: monday, to: wed }));
+    expect(await screen.findByText(/Gemüsepfanne jetzt am/)).toBeInTheDocument();
+    // A tap after the drag opens a day again.
+    await new Promise((r) => setTimeout(r, 450));
+    fireEvent.click(within(row).getAllByRole("button")[0]!);
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
   it("a free text can be planned", async () => {
     const calls = fakeApi(base([], { "PUT /api/meals/*": () => ({ status: 200, body: {} }), [`PUT /api/meals/${monday}`]: (b) => ({ status: 200, body: b }) }));
     renderAt("/essen");

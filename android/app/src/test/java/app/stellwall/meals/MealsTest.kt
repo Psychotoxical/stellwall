@@ -51,6 +51,13 @@ class FakeMeals : MealsApi {
     override suspend fun meals(week: String) = meals.toList().also { calls += "meals:$week" }
     override suspend fun saveMeal(date: String, body: MealBody) = Meal(date, body.recipe, body.text, body.cookId, body.servings, "me").also { calls += "save:$date:${body.recipe?.slug}:${body.text}:${body.servings}" }
     override suspend fun deleteMeal(date: String) { calls += "delete:$date" }
+    override suspend fun moveMeal(from: String, to: String): app.stellwall.api.MealMove {
+        calls += "move:$from:$to"
+        val a = meals.first { it.date == from }
+        val b = meals.firstOrNull { it.date == to }
+        meals = (meals.filter { it.date != from && it.date != to } + a.copy(date = to) + listOfNotNull(b?.copy(date = from))).toMutableList()
+        return app.stellwall.api.MealMove(b != null, meals.filter { it.date == from || it.date == to }.sortedBy { it.date })
+    }
     override suspend fun recipes(q: String): List<RecipeSummary> { searchFails?.let { throw it }; return listOf(RecipeSummary("r2", "pfannkuchen", "Pfannkuchen", 2, false)) }
     override suspend fun recipe(slug: String) = Recipe("r1", slug, "Gemüsepfanne", 4, true, listOf(Ingredient(200.0, "g", "Reis", ""), Ingredient(null, null, "Salz", "")), listOf("Reis kochen.", "Würzen."), servingsKnown = !bakingSheet)
     override suspend fun recipeImage(id: String) = ByteArray(0)
@@ -67,6 +74,21 @@ class FakeMeals : MealsApi {
 
 class MealsModelTest {
     private val today = LocalDate.of(2026, 12, 2)
+
+    @Test fun `a meal moves to a free day, swaps with a planned one, and the note puts it back`() = runTest {
+        val f = FakeMeals()
+        val m = MealsModel(f, today = { today })
+        m.load()
+        assertNull(m.move(LocalDate.of(2026, 11, 30), LocalDate.of(2026, 12, 1)))
+        assertEquals("Gemüsepfanne jetzt am Di, 1.12.", m.state.value.undo?.text)
+        assertEquals("Gemüsepfanne", m.state.value.meals[LocalDate.of(2026, 12, 1)]?.recipe?.name)
+        m.move(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 2))
+        assertEquals("Getauscht: Gemüsepfanne und Reste", m.state.value.undo?.text)
+        m.undoMove()
+        assertNull(m.state.value.undo)
+        assertEquals(listOf("move:2026-11-30:2026-12-01", "move:2026-12-01:2026-12-02", "move:2026-12-02:2026-12-01"), f.calls.filter { it.startsWith("move") })
+        assertEquals("Reste", m.state.value.meals[LocalDate.of(2026, 12, 2)]?.text)
+    }
 
     @Test fun `the week starts on Monday and steps by seven days`() = runTest {
         val f = FakeMeals()
