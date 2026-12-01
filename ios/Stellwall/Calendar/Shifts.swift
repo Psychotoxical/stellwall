@@ -475,9 +475,9 @@ struct CropView: View {
             Text(ShiftText.markHint).font(.swSmall).foregroundStyle(p.inkSoft.color)
             HStack(spacing: 10) {
                 Spacer()
-                GhostButton("−") { zoom = max(1, zoom - 1) }.accessibilityLabel(ShiftText.zoomOut)
+                GhostButton("−") { zoom = max(1, zoom - 1) }.frame(width: 56).accessibilityLabel(ShiftText.zoomOut)
                 Text("\(Int(zoom))×").font(.swLabel)
-                GhostButton("+") { zoom = min(4, zoom + 1) }.accessibilityLabel(ShiftText.zoomIn)
+                GhostButton("+") { zoom = min(4, zoom + 1) }.frame(width: 56).accessibilityLabel(ShiftText.zoomIn)
             }
             photoView
             if let cur {
@@ -485,11 +485,14 @@ struct CropView: View {
                     Text(ShiftText.preview).font(.swLabel)
                     strip(cur)
                     Text(step == 0 ? ShiftText.previewDays : ShiftText.previewRow).font(.swSmall).foregroundStyle(p.inkSoft.color)
-                    WrapLayout(spacing: 8) {
+                    HStack(spacing: 8) {
                         GhostButton(ShiftText.rowUp) { bands[step] = TableRows.step(lines, cur, -1) }
                         GhostButton(ShiftText.rowDown) { bands[step] = TableRows.step(lines, cur, 1) }
-                        GhostButton("↑") { bands[step] = TableRows.nudge(cur, -1) }.accessibilityLabel(ShiftText.bitUp)
-                        GhostButton("↓") { bands[step] = TableRows.nudge(cur, 1) }.accessibilityLabel(ShiftText.bitDown)
+                    }
+                    HStack(spacing: 8) {
+                        GhostButton("↑") { bands[step] = TableRows.nudge(cur, -1) }.frame(width: 56).accessibilityLabel(ShiftText.bitUp)
+                        GhostButton("↓") { bands[step] = TableRows.nudge(cur, 1) }.frame(width: 56).accessibilityLabel(ShiftText.bitDown)
+                        Spacer()
                     }
                 }
                 .padding(12)
@@ -501,9 +504,8 @@ struct CropView: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 10).padding(.horizontal, 12)
                     .background(tint(step), in: RoundedRectangle(cornerRadius: 10))
             }
-            WrapLayout(spacing: 8) {
-                if step == 1 { GhostButton(ShiftText.backToDays) { step = 0 } }
-                GhostButton(ShiftText.cancel, action: onCancel)
+            // One under the other at full width, so no label is squeezed.
+            VStack(spacing: 8) {
                 if step == 0 {
                     PrimaryButton(ShiftText.next, enabled: cur != nil) { step = 1 }
                 } else {
@@ -513,6 +515,8 @@ struct CropView: View {
                         onRead(marked.map { Band(x: 0, y: CGFloat($0.top), w: 1, h: CGFloat($0.bottom - $0.top)) })
                     }
                 }
+                if step == 1 { GhostButton(ShiftText.backToDays) { step = 0 } }
+                GhostButton(ShiftText.cancel, action: onCancel)
             }
             if cur == nil { Text(step == 0 ? ShiftText.needDays : ShiftText.needRow).font(.swSmall).foregroundStyle(p.inkSoft.color) }
         }
