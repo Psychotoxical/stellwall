@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { nudge, rowAt, stepRow, tableLines, type Band } from "@stellwall/shared";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "../api.ts";
 import { Button, Dialog, Notice, PersonChip } from "../components/ui.tsx";
@@ -193,39 +194,31 @@ export function Shifts() {
   );
 }
 
-/** Two boxes on the photo: the row with the days, then one's own row. Only these go to the reader. */
-function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageElement; month: string; onCancel: () => void; onRead: (d: ShiftDay[]) => void; onError: (m: string) => void }) {
-  const [boxes, setBoxes] = useState<Rect[]>([]);
-  const [draft, setDraft] = useState<Rect | null>(null);
+/**
+ * Two bands across the photo: the row with the days, then one's own row. A tap snaps a band to the table row
+ * under it; a large copy of the band shows what will be read. Only these bands go to the reader.
+ */
+export function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageElement; month: string; onCancel: () => void; onRead: (d: ShiftDay[]) => void; onError: (m: string) => void }) {
+  const lines = useMemo(() => tableLines(darkness(img)), [img]);
+  const [bands, setBands] = useState<(Band | null)[]>([null, null]);
+  const [step, setStep] = useState<0 | 1>(0);
+  const [zoom, setZoom] = useState(() => (typeof window !== "undefined" && window.innerWidth < 700 ? 2 : 1));
   const [busy, setBusy] = useState(false);
-  const start = useRef<{ x: number; y: number } | null>(null);
-  const step = boxes.length;
+  const cur = bands[step] ?? null;
+  const setCur = (b: Band) => setBands((all) => all.map((x, i) => (i === step ? b : x)));
 
-  const at = (e: RPointerEvent<HTMLDivElement>) => {
+  const tapPhoto = (e: MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) };
-  };
-  const down = (e: RPointerEvent<HTMLDivElement>) => {
-    if (step >= 2) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    start.current = at(e);
-    setDraft({ ...start.current, w: 0, h: 0 });
-  };
-  const move = (e: RPointerEvent<HTMLDivElement>) => {
-    if (!start.current) return;
-    const p = at(e);
-    setDraft({ x: Math.min(p.x, start.current.x), y: Math.min(p.y, start.current.y), w: Math.abs(p.x - start.current.x), h: Math.abs(p.y - start.current.y) });
-  };
-  const up = () => {
-    if (draft && draft.w > 0.02 && draft.h > 0.005) setBoxes((b) => [...b, draft]);
-    start.current = null;
-    setDraft(null);
+    if (r.height <= 0) return;
+    setCur(rowAt(lines, Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))));
   };
 
   const read = async () => {
+    const [days, row] = bands;
+    if (!days || !row) return;
     setBusy(true);
     try {
-      const data = stack(img, boxes);
+      const data = stack(img, [days, row].map((b) => ({ x: 0, y: b.top, w: 1, h: b.bottom - b.top })));
       const r = await api<{ days: ShiftDay[] }>("/api/shifts/read", { method: "POST", body: { month, image: { data, type: "image/jpeg" } } });
       onRead(r.days);
     } catch (e) {
@@ -235,9 +228,9 @@ function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageEl
     }
   };
 
-  const box = (r: Rect, k: string, cls: string) => (
-    <div key={k} className={"cropbox " + cls} style={{ left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` }}>
-      <span className="cropname">{cls === "days" ? de.shifts.boxDays : de.shifts.boxRow}</span>
+  const band = (b: Band, i: number) => (
+    <div key={i} className={"cropband " + (i === 0 ? "days" : "row")} style={{ top: `${b.top * 100}%`, height: `${(b.bottom - b.top) * 100}%` }}>
+      <span className="cropname">{i === 0 ? de.shifts.boxDays : de.shifts.boxRow}</span>
     </div>
   );
   // The two steps in the order they are done: done ones ticked, the next one stands out.
@@ -252,21 +245,105 @@ function PhotoStep({ img, month, onCancel, onRead, onError }: { img: HTMLImageEl
           </li>
         ))}
       </ol>
-      <p className="lead">{step < 2 ? de.shifts.markHint : de.shifts.markedHint}</p>
-      <div className="cropwrap" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <img src={img.src} alt="" draggable={false} />
-        {step < 2 && <div className={"cropnow " + (step === 0 ? "days" : "row")}>{step === 0 ? de.shifts.nowDays : de.shifts.nowRow}</div>}
-        {boxes.map((b, i) => box(b, "b" + i, i === 0 ? "days" : "row"))}
-        {draft && box(draft, "d", step === 0 ? "days" : "row")}
+      <p className="lead">{de.shifts.markHint}</p>
+      <div className="cropzoom">
+        <button type="button" className="iconbtn" aria-label={de.shifts.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z - 1))}>−</button>
+        <span>{zoom}×</span>
+        <button type="button" className="iconbtn" aria-label={de.shifts.zoomIn} disabled={zoom >= 4} onClick={() => setZoom((z) => Math.min(4, z + 1))}>+</button>
       </div>
+      <div className="cropscroll">
+        <div className="cropwrap" style={{ width: `${zoom * 100}%` }} onClick={tapPhoto} data-testid="shift-photo">
+          <img src={img.src} alt="" draggable={false} />
+          {bands.map((b, i) => (b ? band(b, i) : null))}
+        </div>
+      </div>
+      {!cur && <div className={"cropnow " + (step === 0 ? "days" : "row")}>{step === 0 ? de.shifts.nowDays : de.shifts.nowRow}</div>}
+      {cur && (
+        <div className={"croppreview " + (step === 0 ? "days" : "row")}>
+          <strong>{de.shifts.preview}</strong>
+          <Strip img={img} band={cur} />
+          <p className="cropneed">{step === 0 ? de.shifts.previewDays : de.shifts.previewRow}</p>
+          <div className="cropnudge">
+            <button type="button" className="catchip" onClick={() => setCur(stepRow(lines, cur, -1))}>▲ {de.shifts.rowUp}</button>
+            <button type="button" className="catchip" onClick={() => setCur(stepRow(lines, cur, 1))}>▼ {de.shifts.rowDown}</button>
+            <button type="button" className="iconbtn" aria-label={de.shifts.bitUp} onClick={() => setCur(nudge(cur, -1))}>↑</button>
+            <button type="button" className="iconbtn" aria-label={de.shifts.bitDown} onClick={() => setCur(nudge(cur, 1))}>↓</button>
+          </div>
+        </div>
+      )}
       <div className="actions" style={{ justifyContent: "flex-start" }}>
-        {step > 0 && <Button type="button" variant="ghost" onClick={() => setBoxes((b) => b.slice(0, -1))}>{de.shifts.again}</Button>}
+        {step === 1 && <Button type="button" variant="ghost" onClick={() => setStep(0)}>{de.shifts.backToDays}</Button>}
         <Button type="button" variant="ghost" onClick={onCancel}>{de.members.cancel}</Button>
-        <Button type="button" disabled={step < 2 || busy} onClick={() => void read()}>{busy ? de.shifts.reading : de.shifts.read}</Button>
+        {step === 0 ? (
+          <Button type="button" disabled={!cur} onClick={() => setStep(1)}>{de.shifts.next}</Button>
+        ) : (
+          <Button type="button" disabled={!cur || busy} onClick={() => void read()}>{busy ? de.shifts.reading : de.shifts.read}</Button>
+        )}
       </div>
-      {step < 2 && <p className="cropneed">{step === 0 ? de.shifts.needDays : de.shifts.needRow}</p>}
+      {!cur && <p className="cropneed">{step === 0 ? de.shifts.needDays : de.shifts.needRow}</p>}
     </section>
   );
+}
+
+/** The band of the photo, drawn large: a fixed height, as wide as it needs, scrolls sideways. */
+function Strip({ img, band }: { img: HTMLImageElement; band: Band }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    const W = img.naturalWidth;
+    const H = img.naturalHeight;
+    if (!c || !W || !H) return;
+    const sy = band.top * H;
+    const sh = Math.max(1, (band.bottom - band.top) * H);
+    const cssH = 52;
+    const cssW = Math.round((W * cssH) / sh);
+    const dpr = window.devicePixelRatio || 1;
+    c.width = Math.min(8000, Math.round(cssW * dpr));
+    c.height = Math.round(cssH * dpr);
+    c.style.width = `${cssW}px`;
+    c.style.height = `${cssH}px`;
+    const g = c.getContext("2d");
+    if (!g) return;
+    g.drawImage(img, 0, sy, W, sh, 0, 0, c.width, c.height);
+  }, [img, band]);
+  return (
+    <div className="cropstrip">
+      <canvas ref={ref} aria-hidden="true" />
+    </div>
+  );
+}
+
+/** How dark each pixel row of the photo is across the middle half, 0 white to 1 black; empty where the browser cannot tell. */
+function darkness(img: HTMLImageElement): number[] {
+  const H0 = img.naturalHeight;
+  const W0 = img.naturalWidth;
+  if (!H0 || !W0) return [];
+  const h = Math.min(1600, H0);
+  const w = Math.max(1, Math.round((W0 * h) / H0));
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  let data: Uint8ClampedArray;
+  try {
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return [];
+    g.drawImage(img, 0, 0, w, h);
+    data = g.getImageData(0, 0, w, h).data;
+  } catch {
+    return [];
+  }
+  const x0 = Math.floor(w * 0.25);
+  const x1 = Math.max(x0 + 1, Math.ceil(w * 0.75));
+  const out: number[] = [];
+  for (let y = 0; y < h; y++) {
+    let sum = 0;
+    for (let x = x0; x < x1; x++) {
+      const i = (y * w + x) * 4;
+      sum += 1 - (0.299 * data[i]! + 0.587 * data[i + 1]! + 0.114 * data[i + 2]!) / 255;
+    }
+    out.push(sum / (x1 - x0));
+  }
+  return out;
 }
 
 /** The two marked bands, one under the other, as a JPEG: the days on top, the row below. */

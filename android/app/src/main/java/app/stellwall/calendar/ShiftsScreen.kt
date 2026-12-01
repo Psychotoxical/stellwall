@@ -17,7 +17,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,8 +29,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -58,6 +61,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -83,7 +87,6 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import java.io.ByteArrayOutputStream
 import java.time.format.TextStyle
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -91,7 +94,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** A marked box on the photo, in shares of its width and height. */
+/** A marked part of the photo, in shares of its width and height. */
 data class Band(val x: Float, val y: Float, val w: Float, val h: Float)
 
 fun kindColor(k: ShiftKind): Color = when (k) {
@@ -272,13 +275,19 @@ private fun Month(month: java.time.YearMonth, days: Map<String, ShiftDay>, types
     }
 }
 
-/** Two boxes on the photo: the row with the days, then one's own row. Only these are sent. */
+/**
+ * Two bands across the photo: the row with the days, then one's own row. A tap snaps a band to the table row under it,
+ * a large copy shows what will be read. Only these bands are sent.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Crop(photo: Bitmap, reading: Boolean, onCancel: () -> Unit, onRead: (List<Band>) -> Unit) {
+internal fun Crop(photo: Bitmap, reading: Boolean, onCancel: () -> Unit, onRead: (List<Band>) -> Unit) {
     val p = LocalPalette.current
-    val bands = remember(photo) { mutableStateListOf<Band>() }
-    var draft by remember { mutableStateOf<Band?>(null) }
-    val step = bands.size
+    val lines = remember(photo) { TableRows.lines(TableRows.darkness(photo)) }
+    val bands = remember(photo) { mutableStateListOf<RowBand?>(null, null) }
+    var step by remember(photo) { mutableStateOf(0) }
+    var zoom by remember(photo) { mutableStateOf(2) }
+    val cur = bands[step]
     Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         listOf(ShiftText.MARK_DAYS, ShiftText.MARK_ROW).forEachIndexed { i, t ->
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -290,69 +299,97 @@ private fun Crop(photo: Bitmap, reading: Boolean, onCancel: () -> Unit, onRead: 
                 Text(t, style = MaterialTheme.typography.titleSmall, color = if (now) p.ink else p.inkSoft, modifier = if (now) Modifier.semantics { heading() } else Modifier)
             }
         }
-        Text(if (step < 2) ShiftText.MARK_HINT else ShiftText.MARKED_HINT, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
-        Box(Modifier.fillMaxWidth().aspectRatio(photo.width.toFloat() / photo.height).clip(RoundedCornerShape(8.dp)).border(1.dp, p.rule, RoundedCornerShape(8.dp))) {
-            Image(photo.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
-            Canvas(
-                Modifier.fillMaxSize().pointerInput(photo) {
-                    var start = Offset.Zero
-                    detectDragGestures(
-                        onDragStart = { o -> start = o },
-                        onDrag = { change, _ ->
-                            if (bands.size < 2) {
-                                val e = change.position
-                                draft = Band(min(start.x, e.x) / size.width, min(start.y, e.y) / size.height, abs(e.x - start.x) / size.width, abs(e.y - start.y) / size.height)
-                            }
+        Text(ShiftText.MARK_HINT, style = MaterialTheme.typography.bodyMedium, color = p.inkSoft)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            GhostButton("−", { zoom = max(1, zoom - 1) }, Modifier.semantics { contentDescription = ShiftText.ZOOM_OUT })
+            Text("$zoom×", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 10.dp))
+            GhostButton("+", { zoom = min(4, zoom + 1) }, Modifier.semantics { contentDescription = ShiftText.ZOOM_IN })
+        }
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).border(1.dp, p.rule, RoundedCornerShape(8.dp))) {
+            val w = maxWidth * zoom
+            val h = w * (photo.height.toFloat() / photo.width)
+            Box(Modifier.fillMaxWidth().heightIn(max = 480.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
+                Box(Modifier.width(w).height(h)) {
+                    Image(photo.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.fillMaxSize())
+                    Canvas(
+                        Modifier.fillMaxSize().testTag("shift-photo").pointerInput(photo, step) {
+                            detectTapGestures { o -> bands[step] = TableRows.rowAt(lines, (o.y / size.height).toDouble().coerceIn(0.0, 1.0)) }
                         },
-                        onDragEnd = {
-                            draft?.let { d -> if (d.w > 0.02f && d.h > 0.005f && bands.size < 2) bands.add(d.clamped()) }
-                            draft = null
-                        },
-                        onDragCancel = { draft = null },
-                    )
-                },
+                    ) {
+                        bands.forEachIndexed { i, b ->
+                            if (b == null) return@forEachIndexed
+                            val c = if (i == 0) p.primary else p.change
+                            val top = (b.top * size.height).toFloat()
+                            val bh = ((b.bottom - b.top) * size.height).toFloat()
+                            drawRect(c.copy(alpha = 0.2f), Offset(0f, top), Size(size.width, bh))
+                            drawRect(c, Offset(0f, top), Size(size.width, 3.dp.toPx()))
+                            drawRect(c, Offset(0f, top + bh - 3.dp.toPx()), Size(size.width, 3.dp.toPx()))
+                        }
+                    }
+                    bands.forEachIndexed { i, b ->
+                        if (b == null) return@forEachIndexed
+                        Text(
+                            if (i == 0) ShiftText.BOX_DAYS else ShiftText.BOX_ROW,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = if (i == 0) p.primaryInk else p.changeInk,
+                            modifier = Modifier.padding(top = (h * b.top.toFloat() - 16.dp).coerceAtLeast(0.dp))
+                                .background(if (i == 0) p.primary else p.change, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+        }
+        if (cur == null) {
+            Text(
+                if (step == 0) ShiftText.NOW_DAYS else ShiftText.NOW_ROW,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center,
+                color = if (step == 0) p.primaryInk else p.changeInk,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (step == 0) p.primary else p.change).padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        } else {
+            val tint = if (step == 0) p.primary else p.change
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(p.surface).border(2.dp, tint, RoundedCornerShape(14.dp)).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val draw = { b: Band, c: Color ->
-                    drawRect(c.copy(alpha = 0.18f), Offset(b.x * size.width, b.y * size.height), Size(b.w * size.width, b.h * size.height))
-                    drawRect(c, Offset(b.x * size.width, b.y * size.height), Size(b.w * size.width, b.h * size.height), style = Stroke(3.dp.toPx()))
+                Text(ShiftText.PREVIEW, style = MaterialTheme.typography.titleSmall)
+                val strip = remember(photo, cur) { bandBitmap(photo, cur) }
+                val stripH = 52.dp
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color.White).horizontalScroll(rememberScrollState())) {
+                    Image(strip.asImageBitmap(), contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.height(stripH).width(stripH * (strip.width.toFloat() / strip.height)))
                 }
-                bands.forEachIndexed { i, b -> draw(b, if (i == 0) p.primary else p.change) }
-                draft?.let { draw(it, if (bands.isEmpty()) p.primary else p.change) }
-            }
-            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
-                bands.forEachIndexed { i, b ->
-                    Text(
-                        if (i == 0) ShiftText.BOX_DAYS else ShiftText.BOX_ROW,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                        color = if (i == 0) p.primaryInk else p.changeInk,
-                        modifier = Modifier.padding(start = maxWidth * b.x, top = (maxHeight * b.y - 16.dp).coerceAtLeast(0.dp))
-                            .background(if (i == 0) p.primary else p.change, RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
+                Text(if (step == 0) ShiftText.PREVIEW_DAYS else ShiftText.PREVIEW_ROW, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GhostButton(ShiftText.ROW_UP, { bands[step] = TableRows.step(lines, cur, -1) })
+                    GhostButton(ShiftText.ROW_DOWN, { bands[step] = TableRows.step(lines, cur, 1) })
+                    GhostButton("↑", { bands[step] = TableRows.nudge(cur, -1) }, Modifier.semantics { contentDescription = ShiftText.BIT_UP })
+                    GhostButton("↓", { bands[step] = TableRows.nudge(cur, 1) }, Modifier.semantics { contentDescription = ShiftText.BIT_DOWN })
                 }
-            }
-            if (step < 2) {
-                Text(
-                    if (step == 0) ShiftText.NOW_DAYS else ShiftText.NOW_ROW,
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold), textAlign = TextAlign.Center,
-                    color = if (step == 0) p.primaryInk else p.changeInk,
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(10.dp))
-                        .background(if (step == 0) p.primary else p.change).padding(horizontal = 12.dp, vertical = 8.dp),
-                )
             }
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (step > 0) GhostButton(ShiftText.AGAIN, { bands.removeAt(bands.lastIndex) })
+            if (step == 1) GhostButton(ShiftText.BACK_TO_DAYS, { step = 0 })
             GhostButton(ShiftText.CANCEL, onCancel)
-            PrimaryButton(if (reading) ShiftText.READING else ShiftText.READ, { onRead(bands.toList()) }, enabled = step == 2 && !reading)
+            if (step == 0) {
+                PrimaryButton(ShiftText.NEXT, { step = 1 }, enabled = cur != null)
+            } else {
+                PrimaryButton(if (reading) ShiftText.READING else ShiftText.READ, {
+                    val (d, r) = bands[0] to bands[1]
+                    if (d != null && r != null) onRead(listOf(d, r).map { Band(0f, it.top.toFloat(), 1f, (it.bottom - it.top).toFloat()) })
+                }, enabled = cur != null && bands[0] != null && !reading)
+            }
         }
-        if (step < 2) Text(if (step == 0) ShiftText.NEED_DAYS else ShiftText.NEED_ROW, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
+        if (cur == null) Text(if (step == 0) ShiftText.NEED_DAYS else ShiftText.NEED_ROW, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
     }
 }
 
-private fun Band.clamped(): Band {
-    val x0 = max(0f, x)
-    val y0 = max(0f, y)
-    return Band(x0, y0, min(1f - x0, w), min(1f - y0, h))
+/** The band of the photo as its own picture, at most 2400 px wide, for the large preview. */
+private fun bandBitmap(photo: Bitmap, b: RowBand): Bitmap {
+    val y = (b.top * photo.height).roundToInt().coerceIn(0, photo.height - 1)
+    val h = ((b.bottom - b.top) * photo.height).roundToInt().coerceIn(1, photo.height - y)
+    val cut = Bitmap.createBitmap(photo, 0, y, photo.width, h)
+    val scale = min(1f, 2400f / cut.width)
+    return if (scale < 1f) Bitmap.createScaledBitmap(cut, 2400, max(1, (h * scale).roundToInt()), true) else cut
 }
 
 /** What the photo gave, to check: each day can be changed or left out before it is saved. */
