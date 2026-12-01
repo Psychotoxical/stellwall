@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.21] - 2026-12-01
+
 ### Changed
 
 - Duty plan photo (web, Android, iPhone): instead of drawing boxes, tap the row; a band across the whole photo snaps to the printed lines of the table. The photo can be enlarged, the marked band is shown large to check, and ▲ ▼ move it one row.
