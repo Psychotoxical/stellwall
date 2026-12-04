@@ -16,6 +16,8 @@ export type Notifier = {
   calendarGone(audience: string[] | null): void;
   /** The meal plan changed (it is for everyone). */
   meals(): void;
+  /** Ticks or who is cooking changed in the cooking view of a recipe on a day. */
+  cooking(slug: string, day: string): void;
   /** A document was added or changed. */
   documents(documentId: string): void;
   /** A document was deleted or hidden; audience is who could see it (null: everyone). */
@@ -35,4 +37,4 @@ export type Actor = { id: string; displayName: string };
 /** The part the live hub fills in: hints to open pages. */
 export type LiveNotifier = Omit<Notifier, "eventFor" | "todoGiven" | "itemsAdded" | "cook">;
 
-export const silent: Notifier = { list: () => {}, lists: () => {}, todo: () => {}, todoGone: () => {}, calendar: () => {}, birthday: () => {}, calendarGone: () => {}, meals: () => {}, documents: () => {}, documentsGone: () => {}, eventFor: () => {}, todoGiven: () => {}, itemsAdded: () => {}, cook: () => {} };
+export const silent: Notifier = { list: () => {}, lists: () => {}, todo: () => {}, todoGone: () => {}, calendar: () => {}, birthday: () => {}, calendarGone: () => {}, meals: () => {}, cooking: () => {}, documents: () => {}, documentsGone: () => {}, eventFor: () => {}, todoGiven: () => {}, itemsAdded: () => {}, cook: () => {} };

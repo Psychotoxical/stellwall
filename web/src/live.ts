@@ -20,7 +20,7 @@ export function useLive(enabled: boolean) {
         void qc.invalidateQueries();
       };
       ws.onmessage = (ev) => {
-        const msg = JSON.parse(String(ev.data)) as { type: string; id?: string };
+        const msg = JSON.parse(String(ev.data)) as { type: string; id?: string; slug?: string; day?: string };
         if (msg.type === "list") {
           void qc.invalidateQueries({ queryKey: ["items", msg.id] });
           void qc.invalidateQueries({ queryKey: ["lists"] });
@@ -29,8 +29,10 @@ export function useLive(enabled: boolean) {
         else if (msg.type === "calendar") {
           void qc.invalidateQueries({ queryKey: ["calendar"] });
           void qc.invalidateQueries({ queryKey: ["birthdays"] });
+          void qc.invalidateQueries({ queryKey: ["waste"] });
           void qc.invalidateQueries({ queryKey: ["board"] });
         } else if (msg.type === "meals") void qc.invalidateQueries({ queryKey: ["meals"] });
+        else if (msg.type === "cook") void qc.invalidateQueries({ queryKey: ["cook", msg.slug, msg.day] });
         else if (msg.type === "documents") void qc.invalidateQueries({ queryKey: ["documents"] });
         else if (msg.type === "todos") {
           void qc.invalidateQueries({ queryKey: ["todos"] });

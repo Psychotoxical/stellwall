@@ -83,7 +83,10 @@ final class StartModel {
         try? await seenAll()
         await load()
     }
-    func onLive(_ e: LiveEvent) async { if e != .meals { await load() } }
+    func onLive(_ e: LiveEvent) async {
+        if case .cook = e { return }
+        if e != .meals { await load() }
+    }
 }
 
 /** Where a tap leads: a tab, a list, a day, birthdays, a cook page, Mehr or documents. */

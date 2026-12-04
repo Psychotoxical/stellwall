@@ -33,8 +33,61 @@ final class FakeMeals: MealsAPI {
     }
 }
 
+/** The server's ticks for one recipe and day, as the web app shares them. */
+final class Kitchen: MealsAPI {
+    let base = FakeMeals()
+    var marks: [CookMark] = []
+    var fail = false
+    var here = 0
+    func members() async throws -> [Member] { try await base.members() }
+    func meals(week: String) async throws -> [Meal] { [] }
+    func saveMeal(date: String, recipe: RecipeRef?, text: String?, cookId: String?, servings: Int) async throws {}
+    func deleteMeal(date: String) async throws {}
+    func recipes(_ q: String) async throws -> [RecipeSummary] { [] }
+    func recipe(_ slug: String) async throws -> Recipe { try await base.recipe(slug) }
+    func recipeImage(_ id: String) async throws -> Data { Data() }
+    func shopPreview(dates: [String], servings: Int?) async throws -> ShopPreview { try await base.shopPreview(dates: dates, servings: servings) }
+    func shopCommit(_ lines: [ShopLine]) async throws -> CommitResult { CommitResult(added: 0, listId: "l1", listName: "x") }
+    func pantry() async throws -> [Staple] { [] }
+    func addStaple(_ name: String) async throws {}
+    func deleteStaple(_ id: String) async throws {}
+    func cook(slug: String, day: String) async throws -> CookState { CookState(marks: marks, with: ["me", "sam"]) }
+    func cookHere(slug: String, day: String) async throws -> CookState { here += 1; return try await cook(slug: slug, day: day) }
+    func cookMark(slug: String, day: String, part: String, idx: Int, on: Bool) async throws -> CookState {
+        if fail { throw APIError(status: 0, code: "offline") }
+        marks = marks.filter { !($0.part == part && $0.idx == idx) } + (on ? [CookMark(part: part, idx: idx, by: "me")] : [])
+        return try await cook(slug: slug, day: day)
+    }
+    func cookReset(slug: String, day: String) async throws -> CookState { marks = []; return try await cook(slug: slug, day: day) }
+}
+
 @MainActor
 final class MealsTodosTests: XCTestCase {
+    func testATickIsSharedWithWhoTickedItAndComesBackOffWhenTheServerFails() async {
+        let k = Kitchen()
+        k.marks = [CookMark(part: "s", idx: 0, by: "sam")]
+        let m = CookModel(api: k, slug: "pfannkuchen", day: "2026-12-04")
+        await m.here()
+        XCTAssertEqual(k.here, 1)
+        XCTAssertEqual(m.state.with, ["me", "sam"])
+        XCTAssertEqual(m.by("s", 0), "sam")
+        await m.flip("i", 2, me: "me")
+        XCTAssertEqual(m.by("i", 2), "me")
+        await m.flip("s", 0, me: "me")
+        XCTAssertNil(m.by("s", 0))
+        k.fail = true
+        await m.flip("i", 3, me: "me")
+        XCTAssertNil(m.by("i", 3))
+        k.fail = false
+        await m.reset()
+        XCTAssertTrue(m.state.marks.isEmpty)
+    }
+
+    func testTheLiveNoticeOfTheCookingView() {
+        XCTAssertEqual(LiveEvent.parse(#"{"type":"cook","slug":"pfannkuchen","day":"2026-12-04"}"#), .cook(slug: "pfannkuchen", day: "2026-12-04"))
+        XCTAssertNil(LiveEvent.parse(#"{"type":"cook"}"#))
+    }
+
     func testAStepShowsBoldWithoutTheStars() {
         let s = MealText.step("Mit **250 g Butter** verrühren.")
         XCTAssertEqual(String(s.characters), "Mit 250 g Butter verrühren.")

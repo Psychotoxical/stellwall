@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, customType, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, customType, date, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const members = pgTable("members", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -186,6 +186,8 @@ export const events = pgTable(
     reminders: jsonb("reminders").notNull().default([]),
     /** Set for a shift of the duty plan: its type's code; the planner owns these events. */
     shift: text("shift"),
+    /** Set for a pickup of the waste calendar, which owns these events. */
+    wasteId: uuid("waste_id").references((): AnyPgColumn => wasteCalendar.id, { onDelete: "cascade" }),
   },
   (t) => [uniqueIndex("events_import").on(t.importOwner, t.importUid)],
 );
@@ -402,4 +404,41 @@ export const challengeRedeemed = pgTable(
     at: timestamp("at", { withTimezone: true }).notNull(),
   },
   (t) => [primaryKey({ columns: [t.challengeId, t.memberId] })],
+);
+
+/** The family's waste calendar: an address at the district's collection service; its pickups are events. */
+export const wasteCalendar = pgTable("waste_calendar", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  placeId: integer("place_id").notNull(),
+  placeName: text("place_name").notNull(),
+  streetId: integer("street_id").notNull(),
+  streetName: text("street_name").notNull(),
+  houseId: integer("house_id"),
+  houseName: text("house_name"),
+  /** The kinds of waste taken: [{ id, name, color }]. */
+  fractions: jsonb("fractions").notNull(),
+  /** Pickups taken out one by one in the review: "<fraction>:<date>". */
+  skipped: jsonb("skipped").notNull().default([]),
+  /** Empty: everyone. */
+  forWhom: jsonb("for_whom").notNull().default([]),
+  reminders: jsonb("reminders").notNull().default([]),
+  createdBy: uuid("created_by").notNull().references(() => members.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }),
+  fetchError: text("fetch_error"),
+});
+
+/** Ticks in the cooking view, shared by everyone cooking the same recipe on the same day. */
+export const cookMarks = pgTable(
+  "cook_marks",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    slug: text("slug").notNull(),
+    /** "i" an ingredient, "s" a step. */
+    part: text("part").notNull(),
+    idx: integer("idx").notNull(),
+    memberId: uuid("member_id").notNull().references(() => members.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.slug, t.part, t.idx] })],
 );

@@ -54,6 +54,14 @@ class MealsScreenTest {
         compose.onNode(hasText("Reis kochen.") and androidx.compose.ui.test.isToggleable()).performClick().assertIsOn()
     }
 
+    @Test fun `cooking along shows who is there and who ticked what`() {
+        val f = FakeMeals().apply { cookMarks = listOf(app.stellwall.api.CookMark("s", 0, "sam")); cookingAlong = listOf("sam") }
+        compose.setContent { StellwallTheme(world = "pfirsich", dark = false) { RecipeScreen(f, MealPage.Cook("gemuese-pfanne", 4, day), onBack = {}, onOpenList = {}) } }
+        compose.waitUntil(5_000) { compose.onAllNodes(hasText("Kocht mit: Sam")).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasText("Reis kochen.") and androidx.compose.ui.test.isToggleable()).assertIsOn()
+        compose.onNodeWithContentDescription("abgehakt von Sam", useUnmergedTree = true).assertExists()
+    }
+
     @Test fun `a long press lifts a meal and it is dropped on another day`() {
         val f = FakeMeals()
         val m = MealsModel(f, today = { day })

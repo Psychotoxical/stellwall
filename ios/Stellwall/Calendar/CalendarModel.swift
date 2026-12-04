@@ -12,6 +12,7 @@ enum CalText {
     static let new = "Neuer Termin"
     static let edit = "Termin bearbeiten"
     static let birthdays = "Geburtstage"
+    static let waste = "Abfallkalender einrichten ↗"
     static let allDay = "Ganztägig"
     static let allDayShort = "ganztägig"
     static let title = "Was steht an?"

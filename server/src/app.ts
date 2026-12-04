@@ -22,6 +22,8 @@ import { birthdayRoutes } from "./calendar/birthdays.ts";
 import { importRoutes } from "./calendar/import.ts";
 import { createMealie, mealieRoutes } from "./meals/mealie.ts";
 import { mealRoutes } from "./meals/plan.ts";
+import { cookRoutes } from "./meals/cook.ts";
+import { createWaste, regioIt, wasteRoutes, type WasteSource } from "./calendar/waste.ts";
 import { createOutbox, webPushSender, type PushSender } from "./push/outbox.ts";
 import { createAnnouncer } from "./push/announce.ts";
 import { remind } from "./push/reminders.ts";
@@ -45,6 +47,8 @@ export type AppDeps = {
   ocrRunner?: OcrRunner | undefined;
   /** Reads photos of duty plans; tests pass their own, else OpenAI when a key file is set. */
   shiftReader?: ShiftReader | undefined;
+  /** The district's waste collection service; tests pass their own. */
+  wasteSource?: WasteSource | undefined;
 };
 
 declare module "fastify" {
@@ -129,6 +133,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const mealie = createMealie(deps.db, deps.mealieTimeoutMs ?? 10_000);
   await mealieRoutes(app, { db: deps.db, mealie });
   await mealRoutes(app, { db: deps.db, now, mealie, notify });
+  await cookRoutes(app, { db: deps.db, now, live: notify });
+  const wasteSource = deps.wasteSource ?? regioIt();
+  const waste = createWaste({ db: deps.db, src: wasteSource, timeZone: deps.config.timeZone, now, notify });
+  await wasteRoutes(app, { db: deps.db, src: wasteSource, waste, timeZone: deps.config.timeZone, now, notify });
+  if (deps.timers !== false) {
+    // Looked at every hour; the calendar itself is fetched once a week.
+    const t = setInterval(() => void waste.refreshDue(), 3_600_000);
+    t.unref();
+    app.addHook("onClose", async () => clearInterval(t));
+  }
   const docsKey = await readKey(deps.config.docsKeyFile);
   const docsDir = deps.config.docsDir;
   const ocrRun = deps.ocrRunner ?? (deps.timers === false ? null : ocrmypdf);

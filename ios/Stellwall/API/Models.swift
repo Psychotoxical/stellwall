@@ -53,6 +53,8 @@ enum LiveEvent: Equatable {
     case todos
     case meals
     case documents
+    /** Ticks or who is cooking changed for a recipe on a day. */
+    case cook(slug: String, day: String)
 
     static func parse(_ text: String) -> LiveEvent? {
         guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any], let type = obj["type"] as? String else { return nil }
@@ -63,6 +65,9 @@ enum LiveEvent: Equatable {
         case "calendar": return .calendar
         case "todos": return .todos
         case "meals": return .meals
+        case "cook":
+            guard let slug = obj["slug"] as? String, let day = obj["day"] as? String else { return nil }
+            return .cook(slug: slug, day: day)
         case "documents": return .documents
         default: return nil
         }

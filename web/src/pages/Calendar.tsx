@@ -95,6 +95,7 @@ export function Calendar() {
         <Button onClick={() => setForm({ event: null })}>{de.calendar.new}</Button>
         <Link to="/kalender/geburtstage" className="pill"><Icon.Geburtstage className="ico" aria-hidden="true" />{de.calendar.birthdays}</Link>
         <Link to="/kalender/dienstplan" className="pill"><Icon.Kalender className="ico" aria-hidden="true" />{de.shifts.link}</Link>
+        <Link to="/kalender/abfall" className="pill"><Icon.Trash className="ico" aria-hidden="true" />{de.waste.link}</Link>
       </div>
       {error && <Notice>{error}</Notice>}
 

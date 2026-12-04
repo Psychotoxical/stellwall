@@ -34,6 +34,7 @@ final class TodayModel {
 
     func onLive(_ e: LiveEvent) async {
         if case .list = e { return }
+        if case .cook = e { return }
         if e != .lists { await load() }
     }
 

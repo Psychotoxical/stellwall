@@ -55,7 +55,7 @@ class TodayModel(
     }
 
     suspend fun onLive(e: LiveEvent) {
-        if (e != LiveEvent.Lists && e !is LiveEvent.List) load()
+        if (e != LiveEvent.Lists && e !is LiveEvent.List && e !is LiveEvent.Cook) load()
     }
 
     suspend fun toggle(o: Occurrence) {

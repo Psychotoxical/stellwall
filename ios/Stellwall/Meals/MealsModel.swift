@@ -57,6 +57,22 @@ protocol MealsAPI {
     func importRecipe(url: String?, text: String?, images: [Data]) async throws -> RecipeSummary
     func categories() async throws -> [RecipeCategory]
     func setCategories(slug: String, ids: [String]) async throws -> Recipe
+    /** Who is signed in; the cooking view marks the own ticks. */
+    func me() async throws -> Member?
+    func cook(slug: String, day: String) async throws -> CookState
+    func cookMark(slug: String, day: String, part: String, idx: Int, on: Bool) async throws -> CookState
+    func cookReset(slug: String, day: String) async throws -> CookState
+    func cookHere(slug: String, day: String) async throws -> CookState
+    func cookLeave(slug: String, day: String) async throws
+}
+
+/** A tick in the cooking view: part "i" an ingredient, "s" a step; by: who ticked it. */
+struct CookMark: Codable, Equatable { let part: String; let idx: Int; let by: String }
+
+/** The shared ticks of a recipe on a day, and who has the cooking view open right now. */
+struct CookState: Codable, Equatable {
+    var marks: [CookMark] = []
+    var with: [String] = []
 }
 
 /** Stand-ins for test doubles that do not need the recipe book; the server client has its own. */
@@ -66,9 +82,23 @@ extension MealsAPI {
     func categories() async throws -> [RecipeCategory] { [] }
     func moveMeal(from: String, to: String) async throws -> MealMove { throw APIError(status: 500, code: "unsupported") }
     func setCategories(slug: String, ids: [String]) async throws -> Recipe { throw APIError(status: 500, code: "unsupported") }
+    func me() async throws -> Member? { nil }
+    func cook(slug: String, day: String) async throws -> CookState { CookState() }
+    func cookMark(slug: String, day: String, part: String, idx: Int, on: Bool) async throws -> CookState { CookState() }
+    func cookReset(slug: String, day: String) async throws -> CookState { CookState() }
+    func cookHere(slug: String, day: String) async throws -> CookState { CookState() }
+    func cookLeave(slug: String, day: String) async throws {}
 }
 
 extension APIClient: MealsAPI {
+    private func cookPath(_ slug: String, _ day: String) -> String { "api/cook/\(slug)/\(day)" }
+    func cook(slug: String, day: String) async throws -> CookState { try await json(CookState.self, "GET", cookPath(slug, day)) }
+    func cookMark(slug: String, day: String, part: String, idx: Int, on: Bool) async throws -> CookState {
+        try await json(CookState.self, "PUT", cookPath(slug, day) + "/marks", body: CookMarkBody(part: part, idx: idx, on: on))
+    }
+    func cookReset(slug: String, day: String) async throws -> CookState { try await json(CookState.self, "DELETE", cookPath(slug, day) + "/marks") }
+    func cookHere(slug: String, day: String) async throws -> CookState { try await json(CookState.self, "POST", cookPath(slug, day) + "/here") }
+    func cookLeave(slug: String, day: String) async throws { _ = try await send("DELETE", cookPath(slug, day) + "/here") }
     func meals(week: String) async throws -> [Meal] { try await json([Meal].self, "GET", "api/meals", query: [("week", week)]) }
 
     /** Both keys must be there, one of them null. */
@@ -218,7 +248,10 @@ enum MealText {
     static func missing(_ names: String) -> String { "Nicht gefunden in Mealie: \(names)" }
     static let ingredients = "Zutaten"
     static let steps = "So geht es"
-    static let awake = "Der Bildschirm bleibt an, solange das Rezept offen ist. Erledigtes einfach antippen."
+    static let awake = "Der Bildschirm bleibt an, solange das Rezept offen ist. Erledigtes einfach antippen, wer mitkocht, sieht es sofort."
+    static let resetTicks = "Haken zurücksetzen"
+    static func cookingWith(_ names: [String]) -> String { "Kocht mit: " + names.joined(separator: ", ") }
+    static func tickedBy(_ name: String) -> String { "abgehakt von \(name)" }
     static let staples = "Grundvorrat"
     static let recipes = "Rezepte"
     static let noRecipes = "In Mealie sind noch keine Rezepte."
@@ -310,7 +343,19 @@ final class MealsModel {
 
     func step(_ n: Int) async { week = week.plus(days: 7 * n); await load() }
     func thisWeek() async { week = todayFn().weekStart; await load() }
-    func onLive(_ e: LiveEvent) async { if e == .meals || e == .connected { await load() } }
+    /** Counts live notices for the cooking view; the open recipe fetches its ticks again. */
+    var cookPing = 0
+    var cookChanged: String?
+
+    func onLive(_ e: LiveEvent) async {
+        if case let .cook(slug, day) = e {
+            cookChanged = "\(slug)|\(day)"
+            cookPing += 1
+            return
+        }
+        if e == .connected { cookChanged = nil; cookPing += 1 }
+        if e == .meals || e == .connected { await load() }
+    }
 
     func draft(_ meal: Meal?) -> MealDraft {
         MealDraft(useText: meal != nil && meal?.recipe == nil, recipe: meal?.recipe, text: meal?.text ?? "", cookId: meal?.cookId, servings: meal?.servings ?? 4)
@@ -462,5 +507,47 @@ final class PantryModel {
     func remove(_ s: Staple) async {
         try? await api.deleteStaple(s.id)
         await load()
+    }
+}
+
+private struct CookMarkBody: Encodable { let part: String; let idx: Int; let on: Bool }
+
+/**
+ * The ticks of the cooking view, shared with everyone cooking the same recipe that day (as the web app),
+ * and who has the view open right now. A tick shows at once; the server's answer keeps all in step.
+ */
+@Observable
+final class CookModel {
+    let api: MealsAPI
+    let slug: String
+    let day: String
+    var state = CookState()
+    /** The server forgets an open view after 45 seconds without word. */
+    static let hereEvery: Duration = .seconds(20)
+
+    init(api: MealsAPI, slug: String, day: String) {
+        self.api = api
+        self.slug = slug
+        self.day = day
+    }
+
+    func by(_ part: String, _ idx: Int) -> String? { state.marks.first { $0.part == part && $0.idx == idx }?.by }
+
+    func load() async { if let s = try? await api.cook(slug: slug, day: day) { state = s } }
+    func here() async { if let s = try? await api.cookHere(slug: slug, day: day) { state = s } }
+    func leave() async { try? await api.cookLeave(slug: slug, day: day) }
+    func reset() async { if let s = try? await api.cookReset(slug: slug, day: day) { state = s } }
+
+    func flip(_ part: String, _ idx: Int, me: String) async {
+        let on = by(part, idx) == nil
+        let before = state
+        var marks = state.marks.filter { !($0.part == part && $0.idx == idx) }
+        if on { marks.append(CookMark(part: part, idx: idx, by: me)) }
+        state.marks = marks
+        do {
+            state = try await api.cookMark(slug: slug, day: day, part: part, idx: idx, on: on)
+        } catch {
+            state = before
+        }
     }
 }

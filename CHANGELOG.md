@@ -4,6 +4,11 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Added
+
+- Waste calendar (web; the apps open it in the browser): pick the place, the street and your bins from the district's collection service (RegioIT, Kreis Heinsberg), check the pickups, choose who they are for and a reminder the evening before. Stellwall fetches new dates every week, also the next year's. Earlier imported pickups of the same bin and day are replaced. Who it is for, the reminder and the bins can be changed later for all pickups at once.
+- Cooking together (web, Android, iPhone): ticks in the cooking view are shared by everyone cooking the same recipe that day. Each tick shows who set it, the view shows who cooks along, and "Haken zurücksetzen" starts over.
+
 ## [0.1.22] - 2026-12-01
 
 ### Added

@@ -182,16 +182,11 @@ fun CalendarScreen(
 
         if (webUrl != null) {
             val uri = LocalUriHandler.current
+            // Set up once, in the browser: the waste calendar and an import.
             BoxCard(Modifier.padding(top = 22.dp)) {
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button) { uri.openUri(webUrl.trimEnd('/') + "/kalender/import") }.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(Icons.vector(Icons.CALENDAR), contentDescription = null, tint = p.ink, modifier = Modifier.size(28.dp))
-                    Text(CalText.IMPORT, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = p.ink, modifier = Modifier.weight(1f))
-                    Text("↗", color = p.inkSoft)
-                }
+                WebRow(Icons.TRASH, CalText.WASTE) { uri.openUri(webUrl.trimEnd('/') + "/kalender/abfall") }
+                RowDivider()
+                WebRow(Icons.CALENDAR, CalText.IMPORT) { uri.openUri(webUrl.trimEnd('/') + "/kalender/import") }
             }
         }
     }
@@ -324,5 +319,20 @@ fun CalList(list: List<CalendarInstance>, date: LocalDate, members: List<Member>
                 }
             }
         }
+    }
+}
+
+/** A page of the web app, opened in the browser. */
+@Composable
+private fun WebRow(icon: Int, label: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(Icons.vector(icon), contentDescription = null, tint = p.ink, modifier = Modifier.size(28.dp))
+        Text(label, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = p.ink, modifier = Modifier.weight(1f))
+        Text("↗", color = p.inkSoft)
     }
 }

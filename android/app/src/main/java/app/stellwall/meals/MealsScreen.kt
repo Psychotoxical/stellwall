@@ -74,6 +74,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.foundation.shape.CircleShape
+import app.stellwall.api.Member
+import app.stellwall.ui.PersonColors
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import app.stellwall.api.LiveEvent
 import app.stellwall.api.Meal
 import app.stellwall.api.MealsApi
@@ -123,7 +131,7 @@ fun MealsArea(model: MealsModel, api: MealsApi, live: Flow<LiveEvent> = emptyFlo
     if (page != MealPage.Week) BackHandler { back() }
     when (val pg = page) {
         MealPage.Week -> MealsScreen(model, api, live, onCook = { page = it }, onPantry = { page = MealPage.Pantry }, onOpenList = onOpenList, onRecipes = { page = MealPage.Recipes })
-        is MealPage.Cook -> RecipeScreen(api, pg, onBack = back, onOpenList = onOpenList)
+        is MealPage.Cook -> RecipeScreen(api, pg, onBack = back, onOpenList = onOpenList, live = live)
         MealPage.Recipes -> RecipesScreen(api, onOpen = { slug -> page = MealPage.Cook(slug, null, null, fromBook = true) }, onMade = { slug -> page = MealPage.Cook(slug, null, null, fromBook = true, sortNow = true) }, onBack = { page = MealPage.Week })
         MealPage.Pantry -> PantryScreen(remember(api) { PantryModel(api) }, onBack = { page = MealPage.Week })
     }
@@ -380,9 +388,8 @@ private fun RecipeRow(api: MealsApi, r: RecipeSummary, on: Boolean, onPick: () -
 
 /** A recipe while cooking: the screen stays on, ingredients and steps can be ticked off. */
 @Composable
-fun RecipeScreen(api: MealsApi, page: MealPage.Cook, onBack: () -> Unit, onOpenList: (String) -> Unit) {
+fun RecipeScreen(api: MealsApi, page: MealPage.Cook, onBack: () -> Unit, onOpenList: (String) -> Unit, live: Flow<LiveEvent> = emptyFlow()) {
     val p = LocalPalette.current
-    val context = LocalContext.current
     val view = LocalView.current
     DisposableEffect(view) {
         view.keepScreenOn = true
@@ -399,8 +406,37 @@ fun RecipeScreen(api: MealsApi, page: MealPage.Cook, onBack: () -> Unit, onOpenL
         }
     }
     val day = (page.date ?: LocalDate.now()).toString()
-    val marks = remember(page.slug, day) { CookMarks(PrefsMarkStore(context), page.slug, day) }
-    var ticks by remember(marks) { mutableStateOf(marks.ingredients to marks.steps) }
+    val cook = remember(page.slug, day) { CookModel(api, page.slug, day) }
+    val cs by cook.state.collectAsStateWithLifecycle()
+    var me by remember { mutableStateOf<String?>(null) }
+    var members by remember { mutableStateOf<List<Member>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        try {
+            me = api.me()?.id
+            members = api.members()
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+    }
+    // While the view is in front it says so; others see who cooks along.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(cook) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (true) {
+                    cook.here()
+                    delay(CookModel.HERE_EVERY_MS)
+                }
+            } finally {
+                withContext(NonCancellable) { cook.leave() }
+            }
+        }
+    }
+    LaunchedEffect(cook, live) { live.collect { if (it == LiveEvent.Connected || (it is LiveEvent.Cook && it.slug == page.slug && it.day == day)) cook.load() } }
+    val others = cs.with.filter { it != me }
+    // Alone in the kitchen the list stays plain; with others each tick shows who it was.
+    val together = others.isNotEmpty() || cs.marks.any { it.by != me }
+    val person = { id: String? -> members.firstOrNull { it.id == id } }
     var servings by rememberSaveable { mutableStateOf(page.servings) }
     var shop by remember { mutableStateOf(false) }
     var planning by remember { mutableStateOf(false) }
@@ -429,34 +465,47 @@ fun RecipeScreen(api: MealsApi, page: MealPage.Cook, onBack: () -> Unit, onOpenL
         GhostButton(MealText.CATEGORIES, { sorting = true }, Modifier.fillMaxWidth().padding(top = 8.dp))
         if (r.categories.isNotEmpty()) Text(r.categories.joinToString(", ") { it.name }, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
         planned?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = p.ink, modifier = Modifier.padding(top = 6.dp)) }
+        if (others.isNotEmpty()) {
+            val names = others.mapNotNull { person(it)?.displayName }
+            Row(Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(9.dp).clip(CircleShape).background(PersonColors.of("person-mint")))
+                Text(MealText.cookingWith(names), style = MaterialTheme.typography.labelLarge, color = p.inkSoft)
+                for (id in others) person(id)?.let { WhoDot(it, described = false) }
+            }
+        }
         SectionHead(MealText.INGREDIENTS)
         BoxCard {
             r.ingredients.forEachIndexed { k, i ->
                 if (k > 0) RowDivider()
-                val on = k in ticks.first
-                Tick(on, onClick = { marks.flip(Part.Ingredient, k); ticks = marks.ingredients to marks.steps }) {
+                val by = cs.marks.firstOrNull { it.part == Part.Ingredient.code && it.idx == k }?.by
+                val on = by != null
+                Tick(on, onClick = { me?.let { m -> scope.launch { cook.flip(Part.Ingredient, k, m) } } }) {
                     Text(Amounts.line(i, n.toDouble() / r.servings), style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp), color = if (on) p.inkSoft else p.ink, modifier = Modifier.width(84.dp))
                     Column(Modifier.weight(1f)) {
                         Text(i.food, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (on) TextDecoration.LineThrough else null), color = if (on) p.inkSoft else p.ink)
                         if (i.note.isNotBlank()) Text(i.note, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                     }
+                    if (together) person(by)?.let { WhoDot(it) }
                 }
             }
         }
         GhostButton(MealText.SHOP_RECIPE, { shop = true }, Modifier.fillMaxWidth().padding(top = 12.dp))
         SectionHead(MealText.STEPS)
         r.steps.forEachIndexed { k, step ->
-            val on = k in ticks.second
+            val by = cs.marks.firstOrNull { it.part == Part.Step.code && it.idx == k }?.by
+            val on = by != null
             Box(Modifier.padding(bottom = 8.dp)) {
                 BoxCard {
-                    Tick(on, onClick = { marks.flip(Part.Step, k); ticks = marks.ingredients to marks.steps }) {
+                    Tick(on, onClick = { me?.let { m -> scope.launch { cook.flip(Part.Step, k, m) } } }) {
                         Text("${k + 1}", style = MaterialTheme.typography.titleLarge, color = if (on) p.inkSoft else p.primary, modifier = Modifier.width(28.dp))
                         Text(stepText(step), style = MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, lineHeight = 25.sp, textDecoration = if (on) TextDecoration.LineThrough else null), color = if (on) p.inkSoft else p.ink, modifier = Modifier.weight(1f))
+                        if (together) person(by)?.let { WhoDot(it) }
                     }
                 }
             }
         }
         Text(MealText.AWAKE, style = MaterialTheme.typography.bodySmall, color = p.inkSoft, modifier = Modifier.padding(top = 6.dp))
+        if (cs.marks.isNotEmpty()) GhostButton(MealText.RESET_TICKS, { scope.launch { cook.reset() } }, Modifier.fillMaxWidth().padding(top = 8.dp))
     }
     val r = recipe
     if (shop && r != null) {
@@ -473,6 +522,17 @@ fun RecipeScreen(api: MealsApi, page: MealPage.Cook, onBack: () -> Unit, onOpenL
                     .onSuccess { planning = false; planned = MealText.planned(MealText.dayName(day)) }
             }
         }
+    }
+}
+
+/** Who ticked: the person's initial on their colour. */
+@Composable
+private fun WhoDot(m: Member, described: Boolean = true) {
+    Box(
+        Modifier.size(26.dp).clip(CircleShape).background(PersonColors.of(m.color)).then(if (described) Modifier.semantics { contentDescription = MealText.tickedBy(m.displayName) } else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(m.displayName.take(1).uppercase(), color = PersonColors.INK, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold, fontSize = 12.sp))
     }
 }
 
