@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Changed
+
+- iPhone: TestFlight keeps the app without a release. Every week the release run checks TestFlight; when the newest build ends within a month, the latest release is uploaded again under a new build number.
+
 ### Fixed
 
 - Waste calendar: a pickup the collection service lists twice shows up only once in the review list.

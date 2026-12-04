@@ -2,11 +2,21 @@ name: After the release
 
 # Runs when a release draft is published by hand: builds the container image of the tag
 # (tags vX.Y.Z and stable) and brings main up to date through a pull request.
+# Weekly it also checks TestFlight: a build expires 90 days after its upload, so when the one
+# that lasts longest ends within a month, the latest release is uploaded again under a new build
+# number. The iPhones keep the app even when no release comes for months.
 on:
   release:
     types: [published]
   # Only the iPhone upload, from any branch: for a retry without a new release.
   workflow_dispatch:
+    inputs:
+      keep_alive:
+        description: "As the weekly run: upload the latest release only if TestFlight's build ends within a month"
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
@@ -86,16 +96,51 @@ jobs:
             ${{ steps.img.outputs.name }}:${{ env.TAG }}
             ${{ steps.img.outputs.name }}:stable
 
+  testflight-due:
+    name: TestFlight build due?
+    if: github.event_name == 'schedule' || inputs.keep_alive
+    runs-on: ubuntu-24.04
+    outputs:
+      due: ${{ steps.check.outputs.due }}
+      tag: ${{ steps.check.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check the builds on TestFlight
+        id: check
+        env:
+          API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY }}
+          API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$API_KEY_B64" ] || [ -z "$API_KEY_ID" ] || [ -z "$API_ISSUER" ]; then
+            echo "::warning::Apple secrets are missing; TestFlight is not checked"
+            echo "due=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          trap 'rm -f "$RUNNER_TEMP/AuthKey.p8"' EXIT
+          printf '%s' "$API_KEY_B64" | base64 -d > "$RUNNER_TEMP/AuthKey.p8"
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" install --quiet "pyjwt[crypto]"
+          due=$(API_KEY_PATH="$RUNNER_TEMP/AuthKey.p8" "$RUNNER_TEMP/asc/bin/python" .github/release/asc_builds.py due)
+          tag=$(gh release view --json tagName --jq .tagName)
+          echo "due=$due" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$due" = true ]; then echo "::notice::TestFlight build ends within a month; uploading $tag again"; else echo "TestFlight build lasts longer than a month; nothing to do"; fi
+
   iphone:
     name: iPhone app to TestFlight
+    needs: testflight-due
+    # The check runs on the schedule (or by hand with keep_alive); a release or a plain run by hand builds without it.
+    if: ${{ !cancelled() && (needs.testflight-due.result == 'skipped' || needs.testflight-due.outputs.due == 'true') }}
     runs-on: macos-26
     timeout-minutes: 60
     env:
-      TAG: ${{ github.event.release.tag_name }}
+      TAG: ${{ github.event.release.tag_name || needs.testflight-due.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event.release.tag_name || needs.testflight-due.outputs.tag || github.ref }}
       # Signed through the App Store Connect key (Xcode makes certificate and profile itself),
       # then uploaded to TestFlight. Without the secrets this job only warns. Xcode makes a new
       # development certificate on every fresh runner and the account allows only a few, so the
