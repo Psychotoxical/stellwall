@@ -149,3 +149,27 @@ class DevelopmentCertificates(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+asc_builds = _load("asc_builds")
+
+
+class TestFlightDue(unittest.TestCase):
+    NOW = "2027-03-01T12:00:00+00:00"
+
+    def build(self, expires, expired=False):
+        return {"attributes": {"expirationDate": expires, "expired": expired}}
+
+    def test_a_build_that_lasts_longer_than_a_month_is_enough(self):
+        self.assertFalse(asc_builds.due([self.build("2027-04-15T10:00:00-07:00")], self.NOW))
+
+    def test_a_build_that_ends_within_a_month_is_due(self):
+        self.assertTrue(asc_builds.due([self.build("2027-03-20T10:00:00-07:00")], self.NOW))
+
+    def test_no_build_or_only_expired_ones_are_due(self):
+        self.assertTrue(asc_builds.due([], self.NOW))
+        self.assertTrue(asc_builds.due([self.build("2027-06-01T10:00:00Z", expired=True)], self.NOW))
+
+    def test_the_build_lasting_longest_counts(self):
+        builds = [self.build("2027-03-05T10:00:00Z"), self.build("2027-05-01T10:00:00Z")]
+        self.assertFalse(asc_builds.due(builds, self.NOW))
