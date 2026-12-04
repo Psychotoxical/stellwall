@@ -120,6 +120,8 @@ sealed interface LiveEvent {
     data object Calendar : LiveEvent
     data object Todos : LiveEvent
     data object Meals : LiveEvent
+    /** Ticks or who is cooking changed for a recipe on a day. */
+    data class Cook(val slug: String, val day: String) : LiveEvent
     data object Documents : LiveEvent
 }
 

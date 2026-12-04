@@ -107,6 +107,15 @@ interface MealsApi {
     suspend fun pantry(): List<Staple>
     suspend fun addStaple(name: String): Staple
     suspend fun deleteStaple(id: String)
+
+    /** Who is signed in; the cooking view marks the own ticks. The default stands in for test doubles. */
+    suspend fun me(): Member? = null
+    /** The shared cooking view; the defaults stand in for test doubles that cook alone. */
+    suspend fun cook(slug: String, day: String): CookState = CookState()
+    suspend fun cookMark(slug: String, day: String, part: String, idx: Int, on: Boolean): CookState = CookState()
+    suspend fun cookReset(slug: String, day: String): CookState = CookState()
+    suspend fun cookHere(slug: String, day: String): CookState = CookState()
+    suspend fun cookLeave(slug: String, day: String) {}
 }
 
 interface TodosApi {
@@ -282,6 +291,16 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
 
     override suspend fun moveMeal(from: String, to: String): MealMove =
         call("POST", "api/meals/move", encode(MoveRequest.serializer(), MoveRequest(from, to))).decode(MealMove.serializer())
+
+    private fun cookPath(slug: String, day: String) = "api/cook/$slug/$day"
+    override suspend fun cook(slug: String, day: String) = call("GET", cookPath(slug, day)).decode(CookState.serializer())
+    override suspend fun cookMark(slug: String, day: String, part: String, idx: Int, on: Boolean) =
+        call("PUT", cookPath(slug, day) + "/marks", encode(CookMarkBody.serializer(), CookMarkBody(part, idx, on))).decode(CookState.serializer())
+    override suspend fun cookReset(slug: String, day: String) = call("DELETE", cookPath(slug, day) + "/marks").decode(CookState.serializer())
+    override suspend fun cookHere(slug: String, day: String) = call("POST", cookPath(slug, day) + "/here").decode(CookState.serializer())
+    override suspend fun cookLeave(slug: String, day: String) {
+        call("DELETE", cookPath(slug, day) + "/here")
+    }
 
     override suspend fun deleteMeal(date: String) {
         call("DELETE", "api/meals/${seg(date)}")
@@ -496,6 +515,11 @@ class ApiClient(private val base: HttpUrl, store: CookieStore) : Backend, Shoppi
                     "calendar" -> LiveEvent.Calendar
                     "todos" -> LiveEvent.Todos
                     "meals" -> LiveEvent.Meals
+                    "cook" -> {
+                        val slug = msg["slug"]?.jsonPrimitive?.contentOrNull
+                        val day = msg["day"]?.jsonPrimitive?.contentOrNull
+                        if (slug != null && day != null) LiveEvent.Cook(slug, day) else null
+                    }
                     "documents" -> LiveEvent.Documents
                     else -> null
                 }

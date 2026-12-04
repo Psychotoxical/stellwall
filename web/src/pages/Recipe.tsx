@@ -1,5 +1,5 @@
-import { useEffect, useId, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router";
 import { formatAmount, inlineMarks, scaleIngredient } from "@stellwall/shared";
 import { api, ApiError } from "../api.ts";
@@ -7,6 +7,8 @@ import { Button, Dialog, Notice } from "../components/ui.tsx";
 import { de } from "../text/de.ts";
 import { recipeImage, useCategories, useRecipe, type Recipe } from "../meals-api.ts";
 import { Header } from "./Home.tsx";
+import { useMe } from "../session.ts";
+import { useMembers } from "../shopping-api.ts";
 import { Servings, ShopSheet, dayName } from "./Meals.tsx";
 
 /** Keeps the screen on while cooking; browsers without it simply skip this. */
@@ -29,36 +31,69 @@ function useWakeLock() {
   }, []);
 }
 
-type Marks = { i: number[]; s: number[]; at: number };
-const MARK_PREFIX = "sw-cook:";
-const WEEK = 7 * 86_400_000;
+type Mark = { part: "i" | "s"; idx: number; by: string };
+type CookState = { marks: Mark[]; with: string[] };
+/** While the cooking view is open it says so this often; the server forgets it after 45 seconds. */
+const HERE_EVERY_MS = 20_000;
 
-/** What the cook already did, kept on this device per recipe and day; a week later it is gone. */
-function useCookMarks(slug: string, day: string) {
-  const key = MARK_PREFIX + slug + ":" + day;
-  const [marks, setMarks] = useState<Marks>(() => {
+/**
+ * The ticks of the cooking view, shared with everyone cooking the same recipe that day, and who
+ * has it open right now. A tick shows at once; the server's answer and live notices keep all in step.
+ */
+export function useCookMarks(slug: string, day: string) {
+  const qc = useQueryClient();
+  const base = `/api/cook/${encodeURIComponent(slug)}/${day}`;
+  const key = ["cook", slug, day];
+  const q = useQuery({ queryKey: key, queryFn: () => api<CookState>(base), enabled: !!slug });
+  useEffect(() => {
+    if (!slug) return;
+    const here = () => {
+      if (document.visibilityState !== "visible") return;
+      api<CookState>(base + "/here", { method: "POST" }).then((st) => qc.setQueryData(key, st)).catch(() => {});
+    };
+    here();
+    const t = setInterval(here, HERE_EVERY_MS);
+    document.addEventListener("visibilitychange", here);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", here);
+      void api(base + "/here", { method: "DELETE" }).catch(() => {});
+    };
+  }, [base]);
+  const marks = q.data?.marks ?? [];
+  const byOf = (part: "i" | "s", idx: number) => marks.find((m) => m.part === part && m.idx === idx)?.by ?? null;
+  const flip = async (part: "i" | "s", idx: number, me: string) => {
+    const on = byOf(part, idx) === null;
+    const before = qc.getQueryData<CookState>(key);
+    qc.setQueryData<CookState>(key, (st) => ({ with: st?.with ?? [], marks: on ? [...(st?.marks ?? []), { part, idx, by: me }] : (st?.marks ?? []).filter((m) => !(m.part === part && m.idx === idx)) }));
     try {
-      for (const k of Object.keys(localStorage)) {
-        if (!k.startsWith(MARK_PREFIX)) continue;
-        const old = JSON.parse(localStorage.getItem(k) ?? "{}") as Partial<Marks>;
-        if (!old.at || Date.now() - old.at > WEEK) localStorage.removeItem(k);
-      }
-      const m = JSON.parse(localStorage.getItem(key) ?? "null") as Marks | null;
-      return m ?? { i: [], s: [], at: Date.now() };
+      qc.setQueryData(key, await api<CookState>(base + "/marks", { method: "PUT", body: { part, idx, on } }));
     } catch {
-      return { i: [], s: [], at: Date.now() };
-    }
-  });
-  const flip = (part: "i" | "s", n: number) => {
-    const next = { ...marks, [part]: marks[part].includes(n) ? marks[part].filter((x) => x !== n) : [...marks[part], n], at: Date.now() };
-    setMarks(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      /* private mode: the marks simply do not stay */
+      qc.setQueryData(key, before);
     }
   };
-  return { marks, flip };
+  const reset = async () => qc.setQueryData(key, await api<CookState>(base + "/marks", { method: "DELETE" }));
+  return { marks, with: q.data?.with ?? [], byOf, flip, reset };
+}
+
+/** Ticks that others set since the last look, to light them up briefly. */
+function useFresh(marks: Mark[], me: string) {
+  const seen = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const now = new Set(marks.map((m) => m.part + m.idx));
+    if (seen.current) {
+      const added = marks.filter((m) => m.by !== me && !seen.current!.has(m.part + m.idx)).map((m) => m.part + m.idx);
+      if (added.length) {
+        setFresh(new Set(added));
+        const t = setTimeout(() => setFresh(new Set()), 2400);
+        seen.current = now;
+        return () => clearTimeout(t);
+      }
+    }
+    seen.current = now;
+  }, [marks, me]);
+  return fresh;
 }
 
 export function RecipeView() {
@@ -83,7 +118,18 @@ export function RecipeView() {
       { replace: true },
     );
   useWakeLock();
-  const { marks, flip } = useCookMarks(slug ?? "", date ?? new Date().toISOString().slice(0, 10));
+  const me = useMe().data!;
+  const members = useMembers().data ?? [];
+  const cook = useCookMarks(slug ?? "", date ?? new Date().toLocaleDateString("sv-SE"));
+  const fresh = useFresh(cook.marks, me.id);
+  const others = cook.with.filter((id) => id !== me.id);
+  // Alone in the kitchen the list stays plain; with others each tick shows who it was.
+  const together = others.length > 0 || cook.marks.some((m) => m.by !== me.id);
+  const person = (id: string) => members.find((m) => m.id === id);
+  const Who = ({ id }: { id: string | null }) => {
+    const p = id && together ? person(id) : undefined;
+    return p ? <span className="who" style={{ background: `var(--${p.color})` }} title={p.displayName} aria-label={de.meals.tickedBy(p.displayName)}>{p.displayName.slice(0, 1).toUpperCase()}</span> : null;
+  };
 
   if (r.error) {
     const code = r.error instanceof ApiError ? r.error.code : "";
@@ -114,6 +160,16 @@ export function RecipeView() {
         <p className="catline">{r.data.categories!.map((c) => c.name).join(", ")}</p>
       )}
       {planned && <p className="muted" role="status">{planned}</p>}
+      {others.length > 0 && (
+        <p className="cookwith" role="status">
+          <span className="pulse" aria-hidden="true" />
+          {de.meals.cookingWith(others.map((id) => person(id)?.displayName ?? "").filter(Boolean))}
+          {others.map((id) => {
+            const p = person(id);
+            return p ? <span key={id} className="who" style={{ background: `var(--${p.color})` }} aria-hidden="true">{p.displayName.slice(0, 1).toUpperCase()}</span> : null;
+          })}
+        </p>
+      )}
       <section aria-labelledby="ing-h">
         <div className="sechead"><h2 id="ing-h">{de.meals.ingredients}</h2></div>
         <ul className="box ings">
@@ -122,9 +178,10 @@ export function RecipeView() {
             const amount = [s.quantity === null ? "" : formatAmount(s.quantity), s.unit ?? ""].filter(Boolean).join(" ");
             return (
               <li key={k}>
-                <button type="button" className="tick" aria-pressed={marks.i.includes(k)} onClick={() => flip("i", k)}>
+                <button type="button" className={"tick" + (fresh.has("i" + k) ? " fresh" : "")} aria-pressed={cook.byOf("i", k) !== null} onClick={() => void cook.flip("i", k, me.id)}>
                   <span className="q">{amount}</span>
                   <span className="n">{i.food}{i.note && <small>{i.note}</small>}</span>
+                  <Who id={cook.byOf("i", k)} />
                 </button>
               </li>
             );
@@ -139,11 +196,12 @@ export function RecipeView() {
         <ol className="steps-cook">
           {r.data.steps.map((s, k) => (
             <li key={k}>
-              <button type="button" className="tick" aria-pressed={marks.s.includes(k)} onClick={() => flip("s", k)}><Step text={s} /></button>
+              <button type="button" className={"tick" + (fresh.has("s" + k) ? " fresh" : "")} aria-pressed={cook.byOf("s", k) !== null} onClick={() => void cook.flip("s", k, me.id)}><span><Step text={s} /></span><Who id={cook.byOf("s", k)} /></button>
             </li>
           ))}
         </ol>
         <p className="lead">{de.meals.awake}</p>
+        {cook.marks.length > 0 && <Button type="button" variant="ghost" onClick={() => void cook.reset().catch(() => {})}>{de.meals.resetTicks}</Button>}
       </section>
       {shop && (date ? <ShopSheet dates={[date]} servings={n} onClose={() => setShop(false)} /> : <ShopSheet dates={[]} recipe={{ slug: r.data.slug, servings: n }} onClose={() => setShop(false)} />)}
       {sorting && <CategoryDialog recipe={r.data} onClose={() => setSorting(false)} />}

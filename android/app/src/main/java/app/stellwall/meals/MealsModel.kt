@@ -106,7 +106,10 @@ object MealText {
     fun missing(names: String) = "Nicht gefunden in Mealie: $names"
     const val INGREDIENTS = "Zutaten"
     const val STEPS = "So geht es"
-    const val AWAKE = "Der Bildschirm bleibt an, solange das Rezept offen ist. Erledigtes einfach antippen."
+    const val AWAKE = "Der Bildschirm bleibt an, solange das Rezept offen ist. Erledigtes einfach antippen, wer mitkocht, sieht es sofort."
+    const val RESET_TICKS = "Haken zurücksetzen"
+    fun cookingWith(names: List<String>) = "Kocht mit: " + names.joinToString(", ")
+    fun tickedBy(name: String) = "abgehakt von $name"
     const val STAPLES = "Grundvorrat"
     const val RECIPES = "Rezepte"
     const val NO_RECIPES = "In Mealie sind noch keine Rezepte."

@@ -2,6 +2,8 @@ package app.stellwall.meals
 
 import app.stellwall.api.ApiException
 import app.stellwall.api.CommitResult
+import app.stellwall.api.CookMark
+import app.stellwall.api.CookState
 import app.stellwall.api.Ingredient
 import app.stellwall.api.Meal
 import app.stellwall.api.MealBody
@@ -67,6 +69,17 @@ class FakeMeals : MealsApi {
     override suspend fun addStaple(name: String) = Staple("s2", name, emptyList())
     override suspend fun deleteStaple(id: String) { calls += "deleteStaple:$id" }
     var bakingSheet = false
+    /** The shared kitchen: ticks of everyone, and who has the cooking view open besides "me". */
+    var cookMarks = listOf<CookMark>()
+    var cookingAlong = listOf<String>()
+    override suspend fun me() = members().first()
+    override suspend fun cook(slug: String, day: String) = CookState(cookMarks, listOf("me") + cookingAlong)
+    override suspend fun cookHere(slug: String, day: String) = cook(slug, day)
+    override suspend fun cookMark(slug: String, day: String, part: String, idx: Int, on: Boolean): CookState {
+        cookMarks = cookMarks.filterNot { it.part == part && it.idx == idx } + if (on) listOf(CookMark(part, idx, "me")) else emptyList()
+        return cook(slug, day)
+    }
+    override suspend fun cookReset(slug: String, day: String) = CookState(emptyList(), listOf("me") + cookingAlong).also { cookMarks = emptyList() }
     override suspend fun shopRecipe(slug: String, servings: Int) = ShopPreview("l1", "Wocheneinkauf", emptyList(), listOf(ShopLine("Reis", "200 g", "200 g")), emptyList()).also { calls += "shopRecipe:$slug:$servings" }
     override suspend fun importRecipe(url: String?, text: String?, images: List<app.stellwall.api.ImportImage>?) =
         RecipeSummary("r9", "neu", "Aus dem Netz", 4, false).also { calls += "import:$url:$text:${images?.size}" }
@@ -145,26 +158,39 @@ class MealsModelTest {
     }
 }
 
-class CookMarksTest {
-    private class MemStore : MarkStore {
-        val map = mutableMapOf<String, String>()
-        override fun all() = map.toMap()
-        override fun put(key: String, value: String) { map[key] = value }
-        override fun remove(key: String) { map.remove(key) }
+class CookModelTest {
+    /** The server's ticks for one recipe and day, as the web app shares them. */
+    private class Kitchen : MealsApi by FakeMeals() {
+        var marks = listOf<CookMark>()
+        var fail = false
+        var here = 0
+        override suspend fun cook(slug: String, day: String) = CookState(marks, listOf("me", "sam"))
+        override suspend fun cookHere(slug: String, day: String): CookState { here++; return cook(slug, day) }
+        override suspend fun cookMark(slug: String, day: String, part: String, idx: Int, on: Boolean): CookState {
+            if (fail) throw IllegalStateException("offline")
+            marks = marks.filterNot { it.part == part && it.idx == idx } + if (on) listOf(CookMark(part, idx, "me")) else emptyList()
+            return cook(slug, day)
+        }
+        override suspend fun cookReset(slug: String, day: String): CookState { marks = emptyList(); return cook(slug, day) }
     }
 
-    @Test fun `marks stay per recipe and day, and are gone after a week`() {
-        val store = MemStore()
-        var now = 1_000_000_000_000L
-        val a = CookMarks(store, "pfannkuchen", "2026-12-02") { now }
-        a.flip(Part.Ingredient, 0)
-        a.flip(Part.Step, 1)
-        assertEquals(setOf(0), CookMarks(store, "pfannkuchen", "2026-12-02") { now }.ingredients)
-        assertEquals(setOf(1), CookMarks(store, "pfannkuchen", "2026-12-02") { now }.steps)
-        assertTrue(CookMarks(store, "pfannkuchen", "2026-12-03") { now }.ingredients.isEmpty())
-        now += 8L * 86_400_000
-        assertTrue(CookMarks(store, "pfannkuchen", "2026-12-02") { now }.ingredients.isEmpty())
-        assertFalse(store.map.keys.any { it.endsWith("2026-12-02") })
+    @Test fun `a tick is shared with who ticked it, and comes back off when the server fails`() = runTest {
+        val k = Kitchen().apply { marks = listOf(CookMark("s", 0, "sam")) }
+        val m = CookModel(k, "pfannkuchen", "2026-12-04")
+        m.here()
+        assertEquals(1, k.here)
+        assertEquals(listOf("me", "sam"), m.state.value.with)
+        assertEquals("sam", m.by(Part.Step, 0))
+        m.flip(Part.Ingredient, 2, "me")
+        assertEquals("me", m.by(Part.Ingredient, 2))
+        m.flip(Part.Step, 0, "me")
+        assertNull(m.by(Part.Step, 0))
+        k.fail = true
+        m.flip(Part.Ingredient, 3, "me")
+        assertNull(m.by(Part.Ingredient, 3))
+        k.fail = false
+        m.reset()
+        assertTrue(m.state.value.marks.isEmpty())
     }
 }
 

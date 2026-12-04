@@ -114,7 +114,7 @@ struct AppShell: View {
             case .einkauf:
                 ShoppingView(model: shopping, listId: listId)
             case .kalender:
-                CalendarView(model: calendar, birthdays: birthdays, startDate: target?.date.map { Day($0) }, openBirthdays: target?.birthdays == true, shifts: shifts)
+                CalendarView(model: calendar, birthdays: birthdays, startDate: target?.date.map { Day($0) }, openBirthdays: target?.birthdays == true, shifts: shifts, webUrl: webUrl)
                     .id(target.map { "\($0.date?.timeIntervalSince1970 ?? 0)\($0.birthdays)" } ?? "")
             case .essen:
                 MealsArea(model: meals, cook: target?.cook) { id in go(Target(tab: .einkauf, listId: id)) }

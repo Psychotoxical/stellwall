@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { alex, fakeApi, renderAt } from "../test-utils.tsx";
 import { de } from "../text/de.ts";
 
@@ -46,21 +46,56 @@ describe("notification settings", () => {
 
 describe("cooking", () => {
   const recipe = { id: "11111111-1111-4111-8111-111111111111", slug: "gemuese-pfanne", name: "Gemüsepfanne", servings: 4, hasImage: false, steps: ["Reis kochen.", "Gemüse anbraten."], ingredients: [{ quantity: 200, unit: "g", food: "Reis", note: "" }] };
-  const api = base({ "GET /api/recipes/gemuese-pfanne": () => ({ status: 200, body: recipe }) });
+  const sam = { ...alex, id: "s1", username: "sam", displayName: "Sam", color: "person-lilac", role: "member" };
+  const URL_ = "/api/cook/gemuese-pfanne/2026-11-27";
+  /** The server's ticks for the recipe that day, shared by everyone. */
+  function kitchen(start: { part: string; idx: number; by: string }[] = [], here: string[] = []) {
+    let marks = [...start];
+    const state = () => ({ status: 200, body: { marks, with: here } });
+    return base({
+      "GET /api/members": () => ({ status: 200, body: [alex, sam] }),
+      "GET /api/recipes/gemuese-pfanne": () => ({ status: 200, body: recipe }),
+      [`GET ${URL_}`]: state,
+      [`POST ${URL_}/here`]: state,
+      [`DELETE ${URL_}/here`]: () => ({ status: 200, body: { ok: true } }),
+      [`PUT ${URL_}/marks`]: (b) => {
+        const { part, idx, on } = b as { part: string; idx: number; on: boolean };
+        marks = marks.filter((m) => !(m.part === part && m.idx === idx));
+        if (on) marks.push({ part, idx, by: alex.id });
+        return state();
+      },
+      [`DELETE ${URL_}/marks`]: () => {
+        marks = [];
+        return state();
+      },
+    });
+  }
 
-  it("tapping an ingredient or step crosses it out, tapping again brings it back, and it stays after a reload", async () => {
-    fakeApi(api);
+  it("tapping an ingredient or step ticks it for everyone, tapping again takes it back", async () => {
+    const calls = fakeApi(kitchen());
     renderAt("/essen/rezept/gemuese-pfanne?portionen=4&tag=2026-11-27");
     const rice = await screen.findByRole("button", { name: /Reis$/ });
     fireEvent.click(rice);
-    expect(rice).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(rice).toHaveAttribute("aria-pressed", "true"));
+    expect(calls.find((c) => c.key === `PUT ${URL_}/marks`)?.body).toEqual({ part: "i", idx: 0, on: true });
     const step = screen.getByRole("button", { name: "Reis kochen." });
     fireEvent.click(step);
+    await waitFor(() => expect(step).toHaveAttribute("aria-pressed", "true"));
     fireEvent.click(step);
-    expect(step).toHaveAttribute("aria-pressed", "false");
-    cleanup();
+    await waitFor(() => expect(step).toHaveAttribute("aria-pressed", "false"));
+    // Alone in the kitchen no one is named.
+    expect(screen.queryByText(/Kocht mit/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: de.meals.resetTicks }));
+    await waitFor(() => expect(rice).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("shows who cooks along and who ticked what", async () => {
+    fakeApi(kitchen([{ part: "s", idx: 0, by: "s1" }], [alex.id, "s1"]));
     renderAt("/essen/rezept/gemuese-pfanne?portionen=4&tag=2026-11-27");
-    expect(await screen.findByRole("button", { name: /Reis$/ })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByText("Kocht mit: Sam")).toBeInTheDocument();
+    const step = await screen.findByRole("button", { name: /Reis kochen\./ });
+    await waitFor(() => expect(step).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByLabelText(de.meals.tickedBy("Sam"))).toBeInTheDocument();
   });
 });
 

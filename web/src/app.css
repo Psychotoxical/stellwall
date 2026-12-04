@@ -349,7 +349,8 @@ input[type="file"] { font-size: 16px; padding: 10px; border: 1.5px dashed var(--
 .ings .tick { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding: 11px 14px; align-items: baseline; min-height: 48px; }
 /* Block, so the step number sits by the first line, not the last (an inline button aligns to its last line). */
 .steps-cook .tick { display: block; padding: 4px 0; line-height: inherit; }
-.tick[aria-pressed="true"] { color: var(--ink-soft); text-decoration: line-through; text-decoration-thickness: 2px; }
+.tick[aria-pressed="true"] { color: var(--ink-soft); }
+.tick[aria-pressed="true"] > :not(.who) { text-decoration: line-through; text-decoration-thickness: 2px; }
 .tick[aria-pressed="true"] .q { opacity: 0.6; }
 .howto { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 6px; }
 .hint { color: var(--ink-soft); font-size: 14px; display: block; margin-top: 8px; }
@@ -530,3 +531,44 @@ body:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textar
 .catchip { min-height: 40px; padding: 0 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--surface); color: var(--ink); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
 .catchip[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
 .catline { color: var(--ink-soft); font-size: 14px; margin: -4px 0 12px; }
+
+/* Waste calendar */
+.muted { color: var(--ink-soft); }
+.linkbtn { border: 0; background: none; padding: 6px 4px; min-height: 44px; color: var(--ink-soft); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkbtn.danger { color: var(--danger); align-self: flex-start; }
+.wastedot { width: 12px; height: 12px; border-radius: 50%; flex: none; display: inline-block; margin-right: 8px; vertical-align: -1px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18); }
+.wastehits { list-style: none; margin: 8px 0 0; padding: 0; }
+.wastehits li + li { border-top: 1px solid var(--rule); }
+.wastehits button { width: 100%; min-height: 46px; padding: 0 14px; border: 0; background: none; text-align: left; font: inherit; font-weight: 600; cursor: pointer; }
+.wastegroups { list-style: none; margin: 0 0 12px; padding: 0; }
+.wastegroups > li { padding: 10px 14px; }
+.wastegroups > li + li { border-top: 1px solid var(--rule); }
+.wastegroup { display: flex; align-items: center; gap: 4px; min-height: 40px; cursor: pointer; }
+.wastegroup input { width: 22px; height: 22px; margin: 0 10px 0 0; accent-color: var(--primary); flex: none; }
+.wastegroup .muted { margin-left: auto; font-weight: 600; }
+.wastegroups details { margin-left: 32px; }
+.wastegroups summary { color: var(--ink-soft); font-size: 14px; cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+.wastedates { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 0 4px; }
+.wastedates .swatch { padding: 6px 12px; font-size: 13px; }
+.wastedates .swatch:has(input:not(:checked)) { color: var(--ink-soft); text-decoration: line-through; }
+.wastesettings { display: flex; flex-direction: column; gap: 6px; max-width: 560px; }
+.wastecard { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; margin-bottom: 12px; }
+.wastecard b { font-size: 18px; }
+.wasteremove { padding: 14px 16px; }
+.wasteremove p { margin: 0 0 6px; }
+.catchip:disabled { opacity: 0.55; cursor: default; }
+.catchip .wastedot { margin-right: 6px; }
+
+/* Cooking together */
+.cookwith { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; color: var(--ink-soft); font-weight: 600; font-size: 15px; }
+.cookwith .who { margin-left: 0; }
+.pulse { width: 9px; height: 9px; border-radius: 50%; background: var(--person-mint); box-shadow: 0 0 0 3px color-mix(in oklch, var(--person-mint) 35%, transparent); flex: none; }
+.who { width: 26px; height: 26px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 12px; font-weight: 800; color: var(--chip-ink); flex: none; text-decoration: none; }
+.ings .tick { grid-template-columns: 88px minmax(0, 1fr) auto; align-items: center; }
+.ings .tick .q { align-self: baseline; }
+.steps-cook .tick { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.steps-cook .tick > :not(.who) { flex: 1; }
+.tick[aria-pressed="true"] .who { opacity: 1; }
+.tick.fresh { animation: cookfresh 2.4s ease-out; border-radius: var(--radius-sm); }
+@keyframes cookfresh { 0% { background: color-mix(in oklch, var(--primary) 18%, transparent); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .tick.fresh { animation: none; outline: 2px solid color-mix(in oklch, var(--primary) 40%, transparent); } }

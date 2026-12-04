@@ -13,7 +13,7 @@ struct MealsArea: View {
         Group {
             switch page {
             case .week: MealsView(model: model, onCook: { page = .cook($0) }, onPantry: { page = .pantry }, onOpenList: onOpenList, onRecipes: { page = .recipes })
-            case let .cook(c): RecipeView(api: model.api, target: c, onBack: { page = c.date == nil ? .recipes : .week }, onOpenList: onOpenList).backSwipe { page = c.date == nil ? .recipes : .week }
+            case let .cook(c): RecipeView(api: model.api, target: c, ping: model.cookPing, changed: model.cookChanged, onBack: { page = c.date == nil ? .recipes : .week }, onOpenList: onOpenList).backSwipe { page = c.date == nil ? .recipes : .week }
             case .recipes: RecipesView(api: model.api, onOpen: { page = .cook(CookTarget(slug: $0, servings: nil, date: nil)) }, onMade: { page = .cook(CookTarget(slug: $0, servings: nil, date: nil, sortNow: true)) }, onBack: { page = .week }).backSwipe { page = .week }
             case .pantry: PantryView(model: PantryModel(api: model.api), onBack: { page = .week }).backSwipe { page = .week }
             }
@@ -319,25 +319,38 @@ struct RecipeImage: View {
 struct RecipeView: View {
     let api: MealsAPI
     let target: CookTarget
+    /** Live notices for the cooking view; changed names the recipe and day, nil after a reconnect. */
+    var ping = 0
+    var changed: String?
     let onBack: () -> Void
     let onOpenList: (String) -> Void
     @State private var recipe: Recipe?
     @State private var error: String?
     @State private var servings: Int?
-    @State private var ticked: Set<String> = []
+    @State private var cook: CookModel
+    @State private var me: String?
+    @State private var members: [Member] = []
     @State private var shop = false
     @State private var planning = false
     @State private var planned: String?
     @State private var sorting = false
     @Environment(\.palette) private var p
 
-    init(api: MealsAPI, target: CookTarget, onBack: @escaping () -> Void, onOpenList: @escaping (String) -> Void) {
+    init(api: MealsAPI, target: CookTarget, ping: Int = 0, changed: String? = nil, onBack: @escaping () -> Void, onOpenList: @escaping (String) -> Void) {
         self.api = api
         self.target = target
+        self.ping = ping
+        self.changed = changed
         self.onBack = onBack
         self.onOpenList = onOpenList
         _servings = State(initialValue: target.servings)
+        _cook = State(initialValue: CookModel(api: api, slug: target.slug, day: (target.date ?? Day.today()).description))
     }
+
+    private var others: [String] { cook.state.with.filter { $0 != me } }
+    /** Alone in the kitchen the list stays plain; with others each tick shows who it was. */
+    private var together: Bool { !others.isEmpty || cook.state.marks.contains { $0.by != me } }
+    private func person(_ id: String?) -> Member? { members.first { $0.id == id } }
 
     var body: some View {
         ScrollView {
@@ -358,11 +371,19 @@ struct RecipeView: View {
                     GhostButton(MealText.categories) { sorting = true }
                     if let c = r.categories, !c.isEmpty { Text(c.map(\.name).joined(separator: ", ")).font(.swSmall).foregroundStyle(p.inkSoft.color) }
                     if let planned { Text(planned).font(.swBody) }
+                    if !others.isEmpty {
+                        HStack(spacing: 8) {
+                            Circle().fill(PersonColors.of("person-mint").color).frame(width: 9, height: 9)
+                            Text(MealText.cookingWith(others.compactMap { person($0)?.displayName })).font(.swLabel).foregroundStyle(p.inkSoft.color)
+                            ForEach(others, id: \.self) { id in if let m = person(id) { WhoDot(member: m).accessibilityHidden(true) } }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
                     SectionHead(title: MealText.ingredients)
                     BoxCard {
                         ForEach(Array(r.ingredients.enumerated()), id: \.offset) { i, ing in
                             if i > 0 { RowDivider() }
-                            tick("i\(i)") {
+                            tick("i", i) {
                                 Text(Amounts.line(ing, factor: Double(n(r)) / Double(max(1, r.servings)))).font(.swLabel).frame(minWidth: 70, alignment: .leading)
                                 Text(MealText.foodLine(ing)).font(.swBody)
                             }
@@ -373,12 +394,13 @@ struct RecipeView: View {
                     BoxCard {
                         ForEach(Array(r.steps.enumerated()), id: \.offset) { i, s in
                             if i > 0 { RowDivider() }
-                            tick("s\(i)") {
+                            tick("s", i) {
                                 Text("\(i + 1).").font(.swLabel).frame(width: 28, alignment: .leading)
                                 Text(MealText.step(s)).font(.swBody)
                             }
                         }
                     }
+                    if !cook.state.marks.isEmpty { GhostButton(MealText.resetTicks) { Task { await cook.reset() } } }
                 }
             }
             .padding(16)
@@ -389,6 +411,21 @@ struct RecipeView: View {
                 recipe = try await api.recipe(target.slug)
                 if target.sortNow { sorting = true }
             } catch { self.error = MealText.error(error) }
+        }
+        .task {
+            me = try? await api.me()?.id
+            members = (try? await api.members()) ?? []
+        }
+        // While the view is open it says so; others see who cooks along.
+        .task {
+            while !Task.isCancelled {
+                await cook.here()
+                try? await Task.sleep(for: CookModel.hereEvery)
+            }
+        }
+        .onDisappear { let c = cook; Task { await c.leave() } }
+        .onChange(of: ping) {
+            if changed == nil || changed == "\(cook.slug)|\(cook.day)" { Task { await cook.load() } }
         }
         .sheet(isPresented: $sorting) {
             if let r = recipe {
@@ -426,13 +463,15 @@ struct RecipeView: View {
     /** The servings shown: chosen, planned, or the recipe's own; as written for a baking sheet. */
     private func n(_ r: Recipe) -> Int { r.servingsKnown == false ? r.servings : servings ?? r.servings }
 
-    private func tick<Content: View>(_ key: String, @ViewBuilder _ content: () -> Content) -> some View {
-        let on = ticked.contains(key)
-        return Button { if on { ticked.remove(key) } else { ticked.insert(key) } } label: {
+    private func tick<Content: View>(_ part: String, _ idx: Int, @ViewBuilder _ content: () -> Content) -> some View {
+        let by = cook.by(part, idx)
+        let on = by != nil
+        return Button { if let me { Task { await cook.flip(part, idx, me: me) } } } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle").foregroundStyle((on ? p.primary : p.inkSoft).color).font(.system(size: 22))
                 content()
                 Spacer()
+                if together, let m = person(by) { WhoDot(member: m).accessibilityLabel(MealText.tickedBy(m.displayName)) }
             }
             .opacity(on ? 0.55 : 1)
             .foregroundStyle(p.ink.color)
@@ -774,5 +813,18 @@ struct CategorySheet: View {
             guard all == nil else { return }
             do { all = try await api.categories() } catch { self.error = MealText.error(error) }
         }
+    }
+}
+
+/** Who ticked: the person's initial on their colour. */
+struct WhoDot: View {
+    let member: Member
+
+    var body: some View {
+        Text(String(member.displayName.prefix(1)).uppercased())
+            .font(Fonts.body(12, weight: 800, style: .caption1))
+            .foregroundStyle(PersonColors.ink.color)
+            .frame(width: 26, height: 26)
+            .background(PersonColors.of(member.color).color, in: Circle())
     }
 }

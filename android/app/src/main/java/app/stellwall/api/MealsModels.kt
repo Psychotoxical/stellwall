@@ -40,6 +40,17 @@ data class MealMove(val swapped: Boolean, val meals: List<Meal>)
 @Serializable
 data class MoveRequest(val from: String, val to: String)
 
+/** A tick in the cooking view: part "i" an ingredient, "s" a step; [by] who ticked it. */
+@Serializable
+data class CookMark(val part: String, val idx: Int, val by: String)
+
+/** The shared ticks of a recipe on a day, and who has the cooking view open right now. */
+@Serializable
+data class CookState(val marks: List<CookMark> = emptyList(), val with: List<String> = emptyList())
+
+@Serializable
+data class CookMarkBody(val part: String, val idx: Int, val on: Boolean)
+
 /** What a meal is saved as; exactly one of [recipe] and [text] is set. Nulls are sent, the server wants both keys. */
 @Serializable
 data class MealBody(val recipe: RecipeRef?, val text: String?, val cookId: String?, val servings: Int)

@@ -185,6 +185,7 @@ object CalText {
     const val EDIT = "Termin bearbeiten"
     const val BIRTHDAYS = "Geburtstage"
     const val IMPORT = "Termine aus Google oder Apple importieren"
+    const val WASTE = "Abfallkalender einrichten"
     const val ALL_DAY = "Ganztägig"
     const val ALL_DAY_SHORT = "ganztägig"
     const val TITLE = "Was steht an?"

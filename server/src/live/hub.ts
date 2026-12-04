@@ -56,6 +56,7 @@ export function createHub(db: Db) {
     birthday: (id) => void birthdayAudience(db, id).then((a) => send(a ?? [...sockets.keys()], { type: "calendar" })).catch(() => {}),
     calendarGone: (audience) => send(audience ?? [...sockets.keys()], { type: "calendar" }),
     meals: () => send([...sockets.keys()], { type: "meals" }),
+    cooking: (slug, day) => send([...sockets.keys()], { type: "cook", slug, day }),
     documents: (id) => void documentAudience(db, id).then((a) => send(a ?? [...sockets.keys()], { type: "documents" })).catch(() => {}),
     documentsGone: (audience) => send(audience ?? [...sockets.keys()], { type: "documents" }),
   };

@@ -6,10 +6,13 @@ struct CalendarView: View {
     var startDate: Day? = nil
     var openBirthdays = false
     var shifts: ShiftsModel? = nil
+    /** The web app; the waste calendar is set up there, in the browser. */
+    var webUrl: String? = nil
     @State private var form: EventForm?
     @State private var showBirthdays = false
     @State private var showShifts = false
     @Environment(\.palette) private var p
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         Group {
@@ -55,6 +58,9 @@ struct CalendarView: View {
                     GhostButton(CalText.birthdays) { showBirthdays = true }
                 }
                 if shifts != nil { GhostButton(ShiftText.page) { showShifts = true } }
+                if let webUrl, let u = URL(string: webUrl.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/kalender/abfall") {
+                    GhostButton(CalText.waste) { openURL(u) }
+                }
                 if let e = model.error { Notice(e) }
                 switch model.view {
                 case .month:
