@@ -168,18 +168,18 @@ struct DayList: View {
                         }
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .frame(width: timeWidth, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(e.title).font(.swLabel)
-                            if case let .birthday(b) = e, let age = b.age { Text(CalText.turns(age)).font(.swSmall).foregroundStyle(p.inkSoft.color) }
-                            if case let .event(ev) = e, !ev.location.isEmpty { Text(ev.location).font(.swSmall).foregroundStyle(p.inkSoft.color) }
-                        }
-                        Spacer()
-                        if case let .event(ev) = e {
-                            HStack(spacing: 4) {
-                                ForEach(ev.forWhom, id: \.self) { id in
-                                    if let m = members.first(where: { $0.id == id }) { PersonChip(name: m.displayName, color: m.color) }
-                                }
+                        // Chips beside the title while it fits; with many people they move under it, so the title never breaks into letters.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .top, spacing: 12) {
+                                text(e).fixedSize(horizontal: true, vertical: false)
+                                Spacer(minLength: 0)
+                                chips(e)
                             }
+                            VStack(alignment: .leading, spacing: 8) {
+                                text(e)
+                                chips(e)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .foregroundStyle(p.ink.color)
@@ -187,6 +187,24 @@ struct DayList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func text(_ e: CalendarInstance) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(e.title).font(.swLabel)
+            if case let .birthday(b) = e, let age = b.age { Text(CalText.turns(age)).font(.swSmall).foregroundStyle(p.inkSoft.color) }
+            if case let .event(ev) = e, !ev.location.isEmpty { Text(ev.location).font(.swSmall).foregroundStyle(p.inkSoft.color) }
+        }
+    }
+
+    @ViewBuilder private func chips(_ e: CalendarInstance) -> some View {
+        if case let .event(ev) = e, !ev.forWhom.isEmpty {
+            HStack(spacing: 4) {
+                ForEach(ev.forWhom, id: \.self) { id in
+                    if let m = members.first(where: { $0.id == id }) { PersonChip(name: m.displayName, color: m.color) }
+                }
             }
         }
     }

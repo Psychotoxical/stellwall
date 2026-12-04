@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -289,6 +290,7 @@ private fun AgendaDay(d: LocalDate, today: LocalDate, list: List<CalendarInstanc
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun CalList(list: List<CalendarInstance>, date: LocalDate, members: List<Member>, zone: ZoneId, open: (CalendarInstance) -> Unit) {
     val p = LocalPalette.current
     BoxCard {
@@ -299,23 +301,31 @@ fun CalList(list: List<CalendarInstance>, date: LocalDate, members: List<Member>
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Box(Modifier.width(64.dp)) {
+                Box(Modifier.widthIn(min = 64.dp)) {
                     if (i is CalendarInstance.Birthday) Icon(Icons.vector(Icons.CAKE), contentDescription = CalText.BIRTHDAYS, tint = p.ink, modifier = Modifier.size(24.dp))
                     else Text(
                         if (i.allDay) CalText.ALL_DAY_SHORT else if (Days.dayOf(i, zone) == date) Days.hhmm(i.start, zone) else "…",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = if (i.allDay) 14.sp else 17.sp), color = p.ink,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = if (i.allDay) 14.sp else 17.sp), color = p.ink, maxLines = 1, softWrap = false,
                     )
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(i.title, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    val sub = when (i) {
-                        is CalendarInstance.Birthday -> i.age?.let { CalText.turns(it) }
-                        is CalendarInstance.Event -> i.location.ifBlank { null }
+                // Chips beside the title while both fit; with many people they move under it instead of squeezing the title.
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column {
+                        Text(i.title, style = MaterialTheme.typography.labelLarge.copy(fontSize = 16.sp), color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        val sub = when (i) {
+                            is CalendarInstance.Birthday -> i.age?.let { CalText.turns(it) }
+                            is CalendarInstance.Event -> i.location.ifBlank { null }
+                        }
+                        if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
                     }
-                    if (sub != null) Text(sub, style = MaterialTheme.typography.bodySmall, color = p.inkSoft)
-                }
-                if (i is CalendarInstance.Event) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (id in i.forWhom) members.firstOrNull { it.id == id }?.let { PersonChip(it.displayName, it.color) }
+                    if (i is CalendarInstance.Event && i.forWhom.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        for (id in i.forWhom) members.firstOrNull { it.id == id }?.let { PersonChip(it.displayName, it.color) }
+                    }
                 }
             }
         }

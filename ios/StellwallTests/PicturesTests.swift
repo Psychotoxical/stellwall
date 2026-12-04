@@ -50,6 +50,15 @@ final class PicturesTests: XCTestCase {
         snap(CalendarView(model: m, birthdays: BirthdaysModel(api: FakeCalendar(), me: alexMember)), world: "pink", text: .extraExtraLarge, named: "upcoming-large-text")
     }
 
+    /** A pickup for the whole family at large text: the four chips go under the title instead of squeezing it into letters. */
+    func testAnEventForTheWholeFamily() {
+        let kim = Member(id: "kim", username: "kim", displayName: "Kim", role: "member", color: "person-peach", world: "pfirsich")
+        let jo = Member(id: "jo", username: "jo", displayName: "Jo", role: "member", color: "person-sky", world: "himmel")
+        let e = CalendarInstance.event(EventInstance(eventId: "e3", date: "2026-12-04", start: "2026-12-03T23:00:00.000Z", end: "2026-12-04T23:00:00.000Z", allDay: true, endDate: "2026-12-04", title: "Gelbe Tonne", location: "", forWhom: ["me", "kim", "jo", "sam"], series: false, createdBy: "me", changed: false))
+        let list = DayList(entries: [e], empty: "", members: [alexMember, kim, jo, samMember], zone: TimeZone(identifier: "Europe/Berlin")!) { _ in }
+        snap(ScrollView { list.padding(16) }, world: "flieder", dark: true, text: .extraExtraLarge, named: "family-large-text")
+    }
+
     func testToDosForToday() async {
         let m = TodosModel(api: FakeTodos(), me: alexMember)
         await m.load()

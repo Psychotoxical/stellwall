@@ -218,18 +218,21 @@ function CalRow({ i, date, members, onOpen }: { i: CalendarInstance; date: strin
     <li className="calrow">
       <button type="button" className="calrow-main" onClick={onOpen}>
         <span className="ctime">{i.kind === "birthday" ? <Icon.Geburtstage className="ico" aria-label={de.calendar.birthdays} /> : time}</span>
-        <span className="ctext">
-          <span className="n">{i.title}</span>
-          {i.kind === "birthday" ? (i.age !== null && <small>{de.calendar.turns(i.age)}</small>) : i.location && <small>{i.location}</small>}
-        </span>
-        {i.kind === "event" && (
-          <span className="chips">
-            {i.forWhom.map((id) => {
-              const m = members.find((x) => x.id === id);
-              return m ? <PersonChip key={id} name={m.displayName} color={m.color} /> : null;
-            })}
+        {/* Chips beside the title while both fit; with many people they move under it. */}
+        <span className="cbody">
+          <span className="ctext">
+            <span className="n">{i.title}</span>
+            {i.kind === "birthday" ? (i.age !== null && <small>{de.calendar.turns(i.age)}</small>) : i.location && <small>{i.location}</small>}
           </span>
-        )}
+          {i.kind === "event" && i.forWhom.length > 0 && (
+            <span className="chips">
+              {i.forWhom.map((id) => {
+                const m = members.find((x) => x.id === id);
+                return m ? <PersonChip key={id} name={m.displayName} color={m.color} /> : null;
+              })}
+            </span>
+          )}
+        </span>
       </button>
     </li>
   );

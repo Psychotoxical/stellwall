@@ -84,6 +84,8 @@ export function sameBin(title: string, fraction: Fraction) {
 }
 
 const keyOf = (p: Pickup) => `${p.fractionId}:${p.date}`;
+/** The service lists some pickups twice, as identical entries. */
+const distinct = (ps: Pickup[]) => [...new Map(ps.map((p) => [keyOf(p), p])).values()];
 const nextDay = (d: string) => new Date(new Date(d + "T00:00:00Z").getTime() + DAY).toISOString().slice(0, 10);
 
 type Cal = typeof wasteCalendar.$inferSelect;
@@ -284,7 +286,7 @@ export async function wasteRoutes(app: FastifyInstance, opts: { db: Db; src: Was
       const address = { streetId: b.data.streetId, houseId: b.data.houseId };
       const fractions = (await src.fractions(address)).filter((f) => b.data.fractions.includes(f.id));
       const today = localDate(now(), tz);
-      const pickups = (await src.pickups(address)).filter((p) => p.date >= today);
+      const pickups = distinct(await src.pickups(address)).filter((p) => p.date >= today);
       const groups = fractions
         .map((f) => ({ fraction: { ...f, title: wasteTitle(f.name) }, dates: pickups.filter((p) => p.fractionId === f.id).map((p) => p.date).sort() }))
         .filter((g) => g.dates.length);

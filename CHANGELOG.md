@@ -4,6 +4,11 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Fixed
+
+- Waste calendar: a pickup the collection service lists twice shows up only once in the review list.
+- Calendar lists (web, Android, iPhone): with many people on an event, their chips move under the title instead of squeezing it into single letters. On Android "ganztägig" stays on one line at large text.
+
 ## [0.1.23] - 2026-12-04
 
 ### Added
