@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.23] - 2026-12-04
+
 ### Added
 
 - Waste calendar (web; the apps open it in the browser): pick the place, the street and your bins from the district's collection service (RegioIT, Kreis Heinsberg), check the pickups, choose who they are for and a reminder the evening before. Stellwall fetches new dates every week, also the next year's. Earlier imported pickups of the same bin and day are replaced. Who it is for, the reminder and the bins can be changed later for all pickups at once.
