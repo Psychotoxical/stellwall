@@ -268,11 +268,12 @@ h3.dayh.is-today { color: var(--ink); text-decoration: underline 3px var(--chang
 .callist { list-style: none; margin: 0; padding: 0; }
 .calrow { border-top: 1px solid var(--rule); }
 .calrow:first-child { border-top: 0; }
-.calrow-main { width: 100%; border: 0; background: none; text-align: left; display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; padding: 11px 14px; min-height: 52px; }
+.calrow-main { width: 100%; border: 0; background: none; text-align: left; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; align-items: center; padding: 11px 14px; min-height: 52px; }
+.cbody { min-width: 0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; }
 .ctime { font-family: var(--font-board); font-weight: 800; font-size: 16px; display: flex; align-items: center; }
 .ctime .ico { width: 22px; height: 22px; color: var(--change); }
 .ctext { min-width: 0; display: flex; flex-direction: column; }
-.ctext .n { font-weight: 600; overflow-wrap: anywhere; }
+.ctext .n { font-weight: 600; overflow-wrap: break-word; }
 .ctext small { color: var(--ink-soft); font-size: 14px; }
 .callist + .box, .callist + .todolist { margin-top: 10px; }
 .opt-compact { padding: 10px 12px; }

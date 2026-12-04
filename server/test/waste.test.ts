@@ -95,6 +95,14 @@ describe("waste calendar", () => {
     expect((await a.post("/api/waste/preview", { placeId: 2, streetId: 11, houseId: null, fractions: [1] })).statusCode).toBe(400);
   });
 
+  it("shows a pickup the service lists twice only once", async () => {
+    const fake = fakeSource([...PICKUPS, { fractionId: 11, date: "2026-12-15" }]);
+    const { app } = await createTestApp({ now: clock("2026-12-04T10:00:00Z"), wasteSource: fake.src });
+    const a = as(app, (await setupFamily(app)).alex.cookie);
+    const r = await a.post("/api/waste/preview", { placeId: 1, streetId: 11, houseId: null, fractions: [11] });
+    expect(r.json().groups[0].dates).toEqual(["2026-12-15"]);
+  });
+
   it("sets it up for everyone with a reminder, replaces the old imports and leaves out what was taken out", async () => {
     const { app } = await createTestApp({ now: clock("2026-12-04T10:00:00Z"), wasteSource: fakeSource(PICKUPS).src });
     const f = await setupFamily(app);
