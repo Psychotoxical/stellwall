@@ -49,8 +49,8 @@ describe("first password", () => {
   });
 
   it("the start page greets by the time of day", () => {
-    expect([5, 11, 14, 18, 22, 4].map((h) => de.home.hello("Frank", h))).toEqual([
-      "Guten Morgen, Frank", "Guten Mittag, Frank", "Guten Tag, Frank", "Guten Abend, Frank", "Gute Nacht, Frank", "Gute Nacht, Frank",
+    expect([5, 11, 14, 18, 22, 4].map((h) => de.home.hello("Sam", h))).toEqual([
+      "Guten Morgen, Sam", "Guten Mittag, Sam", "Guten Tag, Sam", "Guten Abend, Sam", "Gute Nacht, Sam", "Gute Nacht, Sam",
     ]);
   });
 });

@@ -59,13 +59,13 @@ class FirstPasswordTest {
     }
 
     @Test fun `the greeting follows the time of day`() {
-        val h = { hour: Int -> app.stellwall.start.StartText.hello("Frank", hour) }
-        assertEquals("Guten Morgen, Frank", h(5))
-        assertEquals("Guten Mittag, Frank", h(11))
-        assertEquals("Guten Tag, Frank", h(14))
-        assertEquals("Guten Abend, Frank", h(18))
-        assertEquals("Gute Nacht, Frank", h(22))
-        assertEquals("Gute Nacht, Frank", h(4))
+        val h = { hour: Int -> app.stellwall.start.StartText.hello("Sam", hour) }
+        assertEquals("Guten Morgen, Sam", h(5))
+        assertEquals("Guten Mittag, Sam", h(11))
+        assertEquals("Guten Tag, Sam", h(14))
+        assertEquals("Guten Abend, Sam", h(18))
+        assertEquals("Gute Nacht, Sam", h(22))
+        assertEquals("Gute Nacht, Sam", h(4))
     }
 
     @Test fun `light or dark follows the choice, the system only when chosen`() {

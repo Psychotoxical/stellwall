@@ -91,8 +91,8 @@ final class ShoppingTests: XCTestCase {
         let berlin = TimeZone(identifier: "Europe/Berlin")!
         XCTAssertEqual(StartText.line(.shopping(who: "s", whoName: "Sam", listId: "l", listName: "Einkauf", count: 2, latestAt: "", itemIds: [])), "Sam hat 2 Sachen auf „Einkauf“ gesetzt")
         XCTAssertEqual(StartText.time("2026-11-27T10:02:00.000Z", zone: berlin), "11:02")
-        XCTAssertEqual(StartText.hello("Frank", hour: 9), "Guten Morgen, Frank")
-        XCTAssertEqual(StartText.hello("Frank", hour: 23), "Gute Nacht, Frank")
+        XCTAssertEqual(StartText.hello("Sam", hour: 9), "Guten Morgen, Sam")
+        XCTAssertEqual(StartText.hello("Sam", hour: 23), "Gute Nacht, Sam")
         XCTAssertEqual(StartText.today(ISO8601.date("2026-11-27T10:00:00.000Z")!, zone: berlin), "Freitag, 27. November")
     }
 
