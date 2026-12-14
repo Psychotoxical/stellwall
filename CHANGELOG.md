@@ -7,6 +7,7 @@ Every version has its own section. The section of a version becomes the text of 
 ### Changed
 
 - iPhone: TestFlight keeps the app without a release. Every week the release run checks TestFlight; when the newest build ends within a month, the latest release is uploaded again under a new build number.
+- Tests use neutral placeholder names and a generic network address.
 
 ### Fixed
 

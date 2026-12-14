@@ -71,7 +71,7 @@ describe("calendar import", () => {
       const r = await a.post("/api/import/preview", { url });
       expect(r.statusCode, url).toBe(400);
     }
-    expect(isBlockedAddress("192.168.178.20")).toBe(true);
+    expect(isBlockedAddress("192.168.1.20")).toBe(true);
     expect(isBlockedAddress("172.17.0.1")).toBe(true);
     expect(isBlockedAddress("169.254.1.1")).toBe(true);
     expect(isBlockedAddress("fd00::1")).toBe(true);
