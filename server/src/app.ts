@@ -1,9 +1,10 @@
 import Fastify, { type FastifyInstance } from "fastify";
 import cookie from "@fastify/cookie";
-import fastifyStatic from "@fastify/static";
 import type { Config } from "./config.ts";
 import type { Db } from "./db/client.ts";
 import { csrfCheck } from "./auth/guard.ts";
+import { compressJson } from "./http/compress-json.ts";
+import { webFiles } from "./http/web-files.ts";
 import { authRoutes } from "./auth/routes.ts";
 import { SESSION_COOKIE, findSession } from "./auth/sessions.ts";
 import { memberRoutes } from "./members/routes.ts";
@@ -62,6 +63,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The app sits behind the host nginx; Docker hands requests over from a private address.
   const app = Fastify({ logger: false, trustProxy: TRUSTED_PROXIES });
   await app.register(cookie);
+  await compressJson(app);
 
   app.decorateRequest("member", null);
   app.decorateRequest("sessionId", null);
@@ -157,9 +159,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   }
 
   const webDir = deps.config.webDir;
-  if (webDir) {
-    await app.register(fastifyStatic, { root: webDir, wildcard: false, index: false });
-  }
+  if (webDir) await webFiles(app, webDir);
   app.setNotFoundHandler((req, reply) => {
     if (webDir && req.method === "GET" && !req.url.startsWith("/api/")) {
       return reply.header("cache-control", "no-cache").sendFile("index.html");

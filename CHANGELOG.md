@@ -6,6 +6,7 @@ Every version has its own section. The section of a version becomes the text of 
 
 ### Changed
 
+- The web app loads faster: scripts, styles and pages are sent compressed (Brotli, else gzip), about a quarter of the size, and larger answers of the API as well. Files with a hash in their name stay in the browser until a new version replaces them.
 - iPhone: TestFlight keeps the app without a release. Every week the release run checks TestFlight; when the newest build ends within a month, the latest release is uploaded again under a new build number.
 - Tests use neutral placeholder names and a generic network address.
 
