@@ -31,7 +31,8 @@ struct SheetPullWatcher: UIViewRepresentable {
     final class Listener: UIView {
         var close: () -> Void = {}
         private weak var pan: UIPanGestureRecognizer?
-        private var rest: CGFloat = 0
+        /** The pull began with the content at its top, so it moves the window and does not scroll. */
+        private var fromTop = false
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -66,15 +67,38 @@ struct SheetPullWatcher: UIViewRepresentable {
         }
 
         @objc private func panned(_ g: UIPanGestureRecognizer) {
-            guard let sheet, sheet.detents.count == 1, let v = sheet.presentedView else { return }
-            // Where the window is drawn: when the pull ends, iOS has already set its place back to the top.
-            let drawn = v.layer.presentation() ?? v.layer
-            let top = drawn.convert(drawn.bounds, to: nil).minY
+            guard let scroll = g.view as? UIScrollView else { return }
             switch g.state {
-            case .began: rest = top
-            case .ended where SheetPull.closes(travel: top - rest, height: v.bounds.height, velocity: g.velocity(in: nil).y): close()
+            case .began: fromTop = scroll.contentOffset.y <= -scroll.adjustedContentInset.top + 1
+            case .ended: if fromTop { ended(g) }
             default: break
             }
+        }
+
+        private func ended(_ g: UIPanGestureRecognizer) {
+            guard let sheet, sheet.detents.count == 1, !sheet.presentedViewController.isModalInPresentation,
+                  let v = sheet.presentedView, let space = sheet.containerView else { return }
+            // The finger's way, not the window's: on a busy phone the drawn window lags behind.
+            guard SheetPull.closes(travel: g.translation(in: nil).y, height: v.bounds.height, velocity: g.velocity(in: nil).y) else { return }
+            // iOS has decided before this is called: the window's place is already the one it is heading for.
+            let closing = v.convert(v.bounds, to: space).minY > space.bounds.height / 2
+            guard !closing else { return }
+            slideAway(v, by: space.bounds.height)
+            close()
+        }
+
+        /**
+         * iOS is about to let the window spring back, and only closes it after that. This carries it down on top
+         * of that movement, so it goes straight away from the finger. It ends by itself, should the window stay.
+         */
+        private func slideAway(_ v: UIView, by way: CGFloat) {
+            let down = CAKeyframeAnimation(keyPath: "transform.translation.y")
+            down.values = [0, way * 1.5, way * 1.5]
+            down.keyTimes = [0, 0.15, 1]
+            down.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .linear)]
+            down.duration = 2
+            down.isAdditive = true
+            v.layer.add(down, forKey: "slide-away")
         }
     }
 }
