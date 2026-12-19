@@ -172,6 +172,7 @@ struct SheetBody<Content: View, Footer: View>: View {
     /** Save and cancel: they stay at the bottom while a long list scrolls behind them. */
     @ViewBuilder let footer: Footer
     @Environment(\.palette) private var p
+    @Environment(\.dismiss) private var dismiss
 
     init(title: String, @ViewBuilder content: () -> Content, @ViewBuilder footer: () -> Footer) {
         self.title = title
@@ -186,6 +187,7 @@ struct SheetBody<Content: View, Footer: View>: View {
                 content
             }
             .padding(20)
+            .background(SheetPullWatcher { dismiss() })
         }
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {

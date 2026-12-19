@@ -14,6 +14,7 @@ Every version has its own section. The section of a version becomes the text of 
 
 - Waste calendar: a pickup the collection service lists twice shows up only once in the review list.
 - Calendar lists (web, Android, iPhone): with many people on an event, their chips move under the title instead of squeezing it into single letters. On Android "ganztägig" stays on one line at large text.
+- iPhone: windows such as "Eintrag bearbeiten" close with a calm pull from the middle or from a text field. Until now they sprang back unless the pull was quick or covered half the window.
 
 ## [0.1.23] - 2026-12-04
 

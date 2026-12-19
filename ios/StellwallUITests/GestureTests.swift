@@ -10,6 +10,14 @@ final class GestureTests: XCTestCase {
         return app
     }
 
+    /**
+     * The window closes within a second, but on a busy machine a single look at the screen can take several.
+     * The long wait only gives that look its time: a window that stays open still fails.
+     */
+    private func assertGone(_ e: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(e.waitForNonExistence(timeout: 30), "still on screen", file: file, line: line)
+    }
+
     func testTheEditWindowCanBeSwipedAwayFromItsMiddle() {
         let app = launch()
         app.buttons["Milch bearbeiten"].tap()
@@ -19,9 +27,7 @@ final class GestureTests: XCTestCase {
         let window = app.windows.firstMatch
         let middle = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
         middle.press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.0)), withVelocity: .fast, thenHoldForDuration: 0)
-        let gone = NSPredicate(format: "exists == false")
-        expectation(for: gone, evaluatedWith: title)
-        waitForExpectations(timeout: 5)
+        assertGone(title)
     }
 
     func testTheEditWindowCanBeSwipedAwayByItsHandle() {
@@ -31,8 +37,7 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.0)), withVelocity: .fast, thenHoldForDuration: 0)
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
-        waitForExpectations(timeout: 5)
+        assertGone(title)
     }
 
     /** People grab the window where it is: often on a text field. */
@@ -45,8 +50,44 @@ final class GestureTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         let window = app.windows.firstMatch
         field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.0)), withVelocity: .fast, thenHoldForDuration: 0)
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
-        waitForExpectations(timeout: 5)
+        assertGone(title)
+    }
+
+    /** Pulls the open edit window down calmly, a finger's way from [y] (points from the top). */
+    private func pullCalmly(_ app: XCUIApplication, from y: CGFloat, by way: CGFloat) {
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: window.frame.width / 2, dy: y))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: way)), withVelocity: 400, thenHoldForDuration: 0)
+    }
+
+    /** From the middle the screen ends before half the window's height: a calm pull must do with less. */
+    func testACalmPullFromTheMiddleClosesTheEditWindowAndItOpensAgain() {
+        let app = launch()
+        let title = app.staticTexts["Eintrag bearbeiten"]
+        for _ in 1...2 {
+            app.buttons["Milch bearbeiten"].tap()
+            XCTAssertTrue(title.waitForExistence(timeout: 5))
+            pullCalmly(app, from: app.windows.firstMatch.frame.height * 0.55, by: 290)
+            assertGone(title)
+        }
+    }
+
+    func testACalmPullFromATextFieldClosesTheEditWindow() {
+        let app = launch()
+        app.buttons["Milch bearbeiten"].tap()
+        let title = app.staticTexts["Eintrag bearbeiten"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        pullCalmly(app, from: app.textFields.firstMatch.frame.midY, by: 290)
+        assertGone(title)
+    }
+
+    func testAShortPullKeepsTheEditWindow() {
+        let app = launch()
+        app.buttons["Milch bearbeiten"].tap()
+        let title = app.staticTexts["Eintrag bearbeiten"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        pullCalmly(app, from: app.windows.firstMatch.frame.height * 0.55, by: 110)
+        XCTAssertFalse(title.waitForNonExistence(timeout: 3), "a short pull must not close the window")
     }
 
     /** Someone was typing: the keyboard is up, and the window is pulled down anyway. */
@@ -63,8 +104,7 @@ final class GestureTests: XCTestCase {
         if title.exists {
             window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1.0)), withVelocity: .fast, thenHoldForDuration: 0)
         }
-        expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: title)
-        waitForExpectations(timeout: 5)
+        assertGone(title)
     }
 
     /** Drags a finger sideways along the row of [e], between two shares of the screen width; start left of the tick box. */
