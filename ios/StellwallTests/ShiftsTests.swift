@@ -46,6 +46,13 @@ final class ShiftsTests: XCTestCase {
         XCTAssertEqual(ShiftText.tag(ShiftDay(date: "d", code: "dienst", start: "10:00", end: "18:30"), TYPES), "10–18:30")
     }
 
+    func testANightShiftFitsTheCellAndHasItsOwnColour() {
+        let types = TYPES + [ShiftType(code: "N1", label: "Nachtdienst", short: "Nacht 20:30–6:15", start: "20:30", end: "06:15")]
+        XCTAssertEqual(ShiftText.tag(ShiftDay(date: "d", code: "N1"), types), "Nacht")
+        XCTAssertEqual(ShiftText.option(ShiftDay(date: "d", code: "N1"), types), "Nacht 20:30–6:15")
+        XCTAssertEqual(shiftKind("N1"), .night)
+    }
+
     func testAnEmptyDayGetsTheShiftADayWithAShiftAsksFirst() async {
         let api = FakeShifts()
         let m = ShiftsModel(api: api, meId: "me", today: today)

@@ -59,6 +59,13 @@
         "end": "21:00"
       },
       {
+        "code": "N1",
+        "label": "Nachtdienst",
+        "short": "Nacht 20:30–6:15",
+        "start": "20:30",
+        "end": "06:15"
+      },
+      {
         "code": "hq",
         "label": "Schule",
         "short": "Schule",

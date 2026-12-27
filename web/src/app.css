@@ -494,6 +494,7 @@ body:has(:is(input:not([type="checkbox"], [type="radio"], [type="file"]), textar
 .shiftcell .stag { font-size: 10.5px; font-weight: 700; line-height: 1.15; text-align: center; min-height: 12px; letter-spacing: -0.01em; white-space: nowrap; }
 .shiftcell.shift-early, .catchip.shift-early[aria-pressed="false"] { background: color-mix(in oklch, var(--person-sky) 55%, var(--surface)); }
 .shiftcell.shift-late, .catchip.shift-late[aria-pressed="false"] { background: color-mix(in oklch, var(--person-peach) 60%, var(--surface)); }
+.shiftcell.shift-night, .catchip.shift-night[aria-pressed="false"] { background: color-mix(in oklch, var(--shift-night) 75%, var(--surface)); }
 .shiftcell.shift-school, .catchip.shift-school[aria-pressed="false"] { background: color-mix(in oklch, var(--person-lilac) 60%, var(--surface)); }
 .shiftcell.shift-off, .catchip.shift-off[aria-pressed="false"] { background: color-mix(in oklch, var(--person-mint) 55%, var(--surface)); }
 .shiftcell.shift-other { background: var(--field); }

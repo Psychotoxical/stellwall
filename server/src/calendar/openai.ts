@@ -32,7 +32,7 @@ function prompt(month: string, days: number) {
     `This picture is cut from a printed monthly duty plan for ${MONTHS[Number(m) - 1]} ${y}: the top band is the header with the days of the month (1 to ${days}),`,
     "the band below is one person's row. At the left both bands may start with column titles and the person's name: skip those. Each column is one day. A cell holds either a start time, an end time and the hours worked below them,",
     "or a short printed code in letters, or nothing. For every day that has something, give the day number from the header, start and end",
-    "(24-hour HH:MM) or the code. Ignore the hours line and anything handwritten. Leave out empty days. Do not guess: if a cell cannot be read, leave it out.",
+    "(24-hour HH:MM) or the code. A night shift ends the next morning, so its end is earlier than its start: give it once, for the day it starts. Ignore the hours line and anything handwritten. Leave out empty days. Do not guess: if a cell cannot be read, leave it out.",
   ].join(" ");
 }
 

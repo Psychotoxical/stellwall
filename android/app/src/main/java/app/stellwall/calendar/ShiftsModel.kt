@@ -29,6 +29,7 @@ object ShiftText {
     fun clearAsk(who: String, month: String) = "Alle Dienste von $who im $month löschen?"
     const val CLEAR = "Leeren"
     const val NONE = "kein Dienst"
+    const val NIGHT = "Nacht"
     const val SCHOOL = "Schule"
     const val HOLIDAY = "Urlaub"
     const val OFF = "frei"
@@ -63,13 +64,15 @@ object ShiftText {
 
     private fun hm(t: String) = if (t.endsWith(":00")) t.take(2).toInt().toString() else "${t.take(2).toInt()}:${t.drop(3)}"
 
-    /** What a day cell shows: "6–13", "Schule", "frei", "Urlaub". */
+    /** What a day cell shows: "6–13", "Nacht", "Schule", "frei", "Urlaub". */
     fun tag(d: ShiftDay, types: List<ShiftType>): String {
         val t = types.firstOrNull { it.code == d.code }
         val start = t?.start ?: d.start
         val end = t?.end ?: d.end
         return when {
             d.code == "hq" -> SCHOOL
+            // The times of a night are too long for a cell on a phone.
+            shiftKind(d.code) == ShiftKind.Night -> NIGHT
             start != null && end != null -> "${hm(start)}–${hm(end)}"
             d.code == "u" -> HOLIDAY
             else -> OFF
@@ -80,12 +83,13 @@ object ShiftText {
     fun option(d: ShiftDay, types: List<ShiftType>) = types.firstOrNull { it.code == d.code }?.short ?: "$OTHER ${tag(d, types)}"
 }
 
-/** The colour family of a shift: early, late, school or a day off. */
-enum class ShiftKind { Early, Late, School, Off, Other }
+/** The colour family of a shift: early, late, night, school or a day off. */
+enum class ShiftKind { Early, Late, Night, School, Off, Other }
 
 fun shiftKind(code: String) = when {
     code.startsWith("F") -> ShiftKind.Early
     code.startsWith("S") -> ShiftKind.Late
+    code.startsWith("N") -> ShiftKind.Night
     code == "hq" -> ShiftKind.School
     code == "dienst" -> ShiftKind.Other
     else -> ShiftKind.Off

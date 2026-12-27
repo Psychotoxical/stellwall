@@ -100,6 +100,7 @@ data class Band(val x: Float, val y: Float, val w: Float, val h: Float)
 fun kindColor(k: ShiftKind): Color = when (k) {
     ShiftKind.Early -> PersonColors.of("person-sky")
     ShiftKind.Late -> PersonColors.of("person-peach")
+    ShiftKind.Night -> Color(0xFF9FB0E0)
     ShiftKind.School -> PersonColors.of("person-lilac")
     ShiftKind.Off -> PersonColors.of("person-mint")
     ShiftKind.Other -> Color(0xFFE3E7EC)

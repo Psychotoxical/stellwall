@@ -22,21 +22,24 @@ const shiftMonth = (m: string, by: number) => {
 };
 const hm = (t: string) => (t.endsWith(":00") ? String(Number(t.slice(0, 2))) : `${Number(t.slice(0, 2))}:${t.slice(3)}`);
 
-/** The colour family of a shift: early, late, school or a day off. */
-export function shiftKind(code: string): "early" | "late" | "school" | "off" | "other" {
+/** The colour family of a shift: early, late, night, school or a day off. */
+export function shiftKind(code: string): "early" | "late" | "night" | "school" | "off" | "other" {
   if (code.startsWith("F")) return "early";
   if (code.startsWith("S")) return "late";
+  if (code.startsWith("N")) return "night";
   if (code === "hq") return "school";
   if (code === OTHER) return "other";
   return "off";
 }
 
-/** What a day cell shows: "6–13", "Schule", "frei", "Urlaub". */
+/** What a day cell shows: "6–13", "Nacht", "Schule", "frei", "Urlaub". */
 export function shiftTag(d: ShiftDay, types: ShiftType[]): string {
   const t = types.find((x) => x.code === d.code);
   const start = t?.start ?? d.start;
   const end = t?.end ?? d.end;
   if (d.code === "hq") return de.shifts.school;
+  // The times of a night are too long for a cell on a phone.
+  if (shiftKind(d.code) === "night") return de.shifts.night;
   if (start && end) return `${hm(start)}–${hm(end)}`;
   if (d.code === "u") return de.shifts.holiday;
   return de.shifts.off;
