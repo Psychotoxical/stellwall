@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Fixed
+
+- iPhone: a row on the shopping list, in the to-dos and in the meal plan opens when the swipe drifts a little up or down. Until now only an almost level swipe did.
+
 ## [0.1.24] - 2026-12-27
 
 ### Added
