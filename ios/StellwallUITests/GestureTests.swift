@@ -108,12 +108,12 @@ final class GestureTests: XCTestCase {
     }
 
     /** Drags a finger sideways along the row of [e], between two shares of the screen width; start left of the tick box. */
-    private func drag(_ app: XCUIApplication, _ e: XCUIElement, from a: CGFloat, to b: CGFloat, velocity: XCUIGestureVelocity = .slow) {
+    private func drag(_ app: XCUIApplication, _ e: XCUIElement, from a: CGFloat, to b: CGFloat, down: CGFloat = 0, velocity: XCUIGestureVelocity = .slow) {
         let window = app.windows.firstMatch
         let w = window.frame.width
         let origin = window.coordinate(withNormalizedOffset: .zero)
         let start = origin.withOffset(CGVector(dx: w * a, dy: e.frame.midY))
-        let end = origin.withOffset(CGVector(dx: w * b, dy: e.frame.midY))
+        let end = origin.withOffset(CGVector(dx: w * b, dy: e.frame.midY + down))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: velocity, thenHoldForDuration: 0.1)
     }
 
@@ -148,6 +148,21 @@ final class GestureTests: XCTestCase {
         expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: milk)
         waitForExpectations(timeout: 5)
         noError(app)
+    }
+
+    /** A thumb never moves level: a swipe that drifts a little up or down must open the row too. */
+    func testASlantedSwipeOpensTheRow() {
+        for down: CGFloat in [24, -24] {
+            let app = launch()
+            drag(app, app.buttons["Milch bearbeiten"], from: 0.7, to: 0.4, down: down)
+            XCTAssertTrue(app.buttons["Eintrag löschen"].waitForExistence(timeout: 5), "drifting by \(down) points")
+        }
+    }
+
+    func testAMostlyUprightDragLeavesTheRow() {
+        let app = launch()
+        drag(app, app.buttons["Milch bearbeiten"], from: 0.7, to: 0.4, down: 150)
+        XCTAssertFalse(app.buttons["Eintrag löschen"].waitForExistence(timeout: 2), "scrolling must not open the row")
     }
 
     func testAQuickFlickLeavesTheRow() {

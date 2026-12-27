@@ -288,6 +288,12 @@ enum SwipeMath {
     /** Share of the button a short swipe must show to stay open. */
     static let openShare: CGFloat = 0.6
 
+    /** Whether the finger moves clearly sideways, so the row may take over from scrolling. */
+    static func sideways(speed: CGPoint, way: CGPoint) -> Bool {
+        let d = speed == .zero ? way : speed
+        return abs(d.x) > abs(d.y) * 1.6
+    }
+
     static func armed(_ raw: CGFloat, width: CGFloat) -> Bool { width > 0 && abs(raw) >= width * full }
 
     /** Where the row sits for a finger moved [raw] sideways: braked past the button, free where it counts. */
@@ -432,8 +438,8 @@ struct SidewaysPan: UIGestureRecognizerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard let pan = g as? UIPanGestureRecognizer else { return true }
-            let t = pan.translation(in: pan.view)
-            return abs(t.x) > abs(t.y) * 1.6
+            // The way is often still zero here, the speed already shows where the finger is going.
+            return SwipeMath.sideways(speed: pan.velocity(in: pan.view), way: pan.translation(in: pan.view))
         }
     }
 }

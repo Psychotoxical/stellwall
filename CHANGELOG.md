@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Fixed
+
+- iPhone: a row on the shopping list, in the to-dos and in the meal plan opens when the swipe drifts a little up or down. Until now only an almost level swipe did.
+
 ### Added
 
 - Duty plan (web, Android, iPhone): the night shift, 20:30 to 6:15 the next morning, to pick by hand and to read from a photo of the plan.
