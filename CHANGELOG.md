@@ -4,6 +4,8 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+## [0.1.24] - 2026-12-27
+
 ### Added
 
 - Duty plan (web, Android, iPhone): the night shift, 20:30 to 6:15 the next morning, to pick by hand and to read from a photo of the plan.
