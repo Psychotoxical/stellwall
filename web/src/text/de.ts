@@ -316,6 +316,7 @@ export const de = {
     pick: "Dienst wählen",
     clear: "Leeren",
     none: "kein Dienst",
+    night: "Nacht",
     school: "Schule",
     holiday: "Urlaub",
     off: "frei",

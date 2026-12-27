@@ -4,6 +4,10 @@ Every version has its own section. The section of a version becomes the text of 
 
 ## [Unreleased]
 
+### Added
+
+- Duty plan (web, Android, iPhone): the night shift, 20:30 to 6:15 the next morning, to pick by hand and to read from a photo of the plan.
+
 ### Changed
 
 - The web app loads faster: scripts, styles and pages are sent compressed (Brotli, else gzip), about a quarter of the size, and larger answers of the API as well. Files with a hash in their name stay in the browser until a new version replaces them.

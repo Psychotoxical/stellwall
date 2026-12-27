@@ -30,6 +30,15 @@ describe("shift plan", () => {
     expect(cal.find((e) => e.title === "Urlaub")!.allDay).toBe(true);
   });
 
+  it("a night shift sits on the day it starts and ends the next morning, also at the end of a month", async () => {
+    const { sam } = await start();
+    await sam.put("/api/shifts", { days: [{ date: "2026-12-04", code: "N1" }, { date: "2026-12-05", code: "N1" }, { date: "2026-12-31", code: "N1" }] });
+    expect((await sam.get("/api/shifts?month=2026-12")).json().days).toEqual([{ date: "2026-12-04", code: "N1" }, { date: "2026-12-05", code: "N1" }, { date: "2026-12-31", code: "N1" }]);
+    expect((await sam.get("/api/shifts?month=2027-01")).json().days).toEqual([]);
+    const cal = (await sam.get("/api/calendar?from=2026-11-30T23:00:00.000Z&to=2026-12-31T23:00:00.000Z")).json() as { title: string; start: string; end: string; allDay: boolean }[];
+    expect(cal.find((e) => e.title === "Nachtdienst")).toMatchObject({ start: "2026-12-04T19:30:00.000Z", end: "2026-12-05T05:15:00.000Z", allDay: false });
+  });
+
   it("a day tapped again gets the new shift, or none", async () => {
     const { sam } = await start();
     await sam.put("/api/shifts", { days: [{ date: "2026-12-01", code: "S2" }] });
@@ -122,6 +131,7 @@ describe("shift plan", () => {
 describe("matchShift", () => {
   it("knows the codes and times of the plan", () => {
     expect(matchShift({ start: "14:00", end: "21:00", code: null })).toEqual({ code: "S5" });
+    expect(matchShift({ start: "20:30", end: "6:15", code: null })).toEqual({ code: "N1" });
     expect(matchShift({ start: null, end: null, code: " U " })).toEqual({ code: "u" });
     expect(matchShift({ start: "6:00", end: "13:00", code: null })).toEqual({ code: "F1" });
     expect(matchShift({ start: null, end: null, code: null })).toBeNull();

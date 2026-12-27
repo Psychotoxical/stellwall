@@ -1,10 +1,16 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { alex, fakeApi, renderAt, sam } from "../test-utils.tsx";
 import { de } from "../text/de.ts";
-import { PhotoStep, shiftTag } from "./Shifts.tsx";
+import { PhotoStep, shiftKind, shiftTag } from "./Shifts.tsx";
+
+// The page opens on the month five days ahead; the plans below are for December.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-01T12:00:00") });
+});
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -12,6 +18,7 @@ afterEach(() => {
 const types = [
   { code: "F1", label: "Frühdienst", short: "Früh 6–13", start: "06:00", end: "13:00" },
   { code: "S2", label: "Spätdienst", short: "Spät 13–16", start: "13:00", end: "16:00" },
+  { code: "N1", label: "Nachtdienst", short: "Nacht 20:30–6:15", start: "20:30", end: "06:15" },
   { code: "hq", label: "Schule", short: "Schule", start: "08:15", end: "16:00" },
   { code: "u", label: "Urlaub", short: "Urlaub", start: null, end: null },
   { code: "fa", label: "Freizeitausgleich", short: "Freizeitausgleich", start: null, end: null },
@@ -102,6 +109,8 @@ describe("duty plan photo", () => {
 describe("shiftTag", () => {
   it("reads like the plan: times, school, holiday, off", () => {
     expect(shiftTag({ date: "d", code: "F1" }, types)).toBe("6–13");
+    expect(shiftTag({ date: "d", code: "N1" }, types)).toBe("Nacht");
+    expect(shiftKind("N1")).toBe("night");
     expect(shiftTag({ date: "d", code: "hq" }, types)).toBe("Schule");
     expect(shiftTag({ date: "d", code: "u" }, types)).toBe("Urlaub");
     expect(shiftTag({ date: "d", code: "fa" }, types)).toBe("frei");

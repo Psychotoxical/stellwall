@@ -85,6 +85,7 @@ enum ShiftText {
     static func clearAsk(_ who: String, _ month: String) -> String { "Alle Dienste von \(who) im \(month) löschen?" }
     static let clear = "Leeren"
     static let none = "kein Dienst"
+    static let night = "Nacht"
     static let school = "Schule"
     static let holiday = "Urlaub"
     static let off = "frei"
@@ -123,10 +124,12 @@ enum ShiftText {
         return t.hasSuffix(":00") ? "\(h)" : "\(h):\(t.suffix(2))"
     }
 
-    /** What a day cell shows: "6–13", "Schule", "frei", "Urlaub". */
+    /** What a day cell shows: "6–13", "Nacht", "Schule", "frei", "Urlaub". */
     static func tag(_ d: ShiftDay, _ types: [ShiftType]) -> String {
         let t = types.first { $0.code == d.code }
         if d.code == "hq" { return school }
+        // The times of a night are too long for a cell on a phone.
+        if shiftKind(d.code) == .night { return night }
         if let s = t?.start ?? d.start, let e = t?.end ?? d.end { return "\(hm(s))–\(hm(e))" }
         return d.code == "u" ? holiday : off
     }
@@ -134,11 +137,12 @@ enum ShiftText {
     static func option(_ d: ShiftDay, _ types: [ShiftType]) -> String { types.first { $0.code == d.code }?.short ?? "\(other) \(tag(d, types))" }
 }
 
-enum ShiftKind { case early, late, school, off, other }
+enum ShiftKind { case early, late, night, school, off, other }
 
 func shiftKind(_ code: String) -> ShiftKind {
     if code.hasPrefix("F") { return .early }
     if code.hasPrefix("S") { return .late }
+    if code.hasPrefix("N") { return .night }
     if code == "hq" { return .school }
     if code == "dienst" { return .other }
     return .off
@@ -148,6 +152,7 @@ func kindColor(_ k: ShiftKind) -> Color {
     switch k {
     case .early: PersonColors.of("person-sky").color
     case .late: PersonColors.of("person-peach").color
+    case .night: Color(red: 0x9F / 255.0, green: 0xB0 / 255.0, blue: 0xE0 / 255.0)
     case .school: PersonColors.of("person-lilac").color
     case .off: PersonColors.of("person-mint").color
     case .other: Color(white: 0.9)

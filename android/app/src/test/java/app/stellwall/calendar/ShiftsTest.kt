@@ -42,6 +42,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+private val NIGHT = ShiftType("N1", "Nachtdienst", "Nacht 20:30–6:15", "20:30", "06:15")
+
 private val TYPES = listOf(
     ShiftType("F1", "Frühdienst", "Früh 6–13", "06:00", "13:00"),
     ShiftType("S2", "Spätdienst", "Spät 13–16", "13:00", "16:00"),
@@ -74,6 +76,9 @@ class ShiftsModelTest {
 
     @Test fun `tags read like the plan`() {
         assertEquals("6–13", ShiftText.tag(ShiftDay("d", "F1"), TYPES))
+        assertEquals("Nacht", ShiftText.tag(ShiftDay("d", "N1"), TYPES + NIGHT))
+        assertEquals("Nacht 20:30–6:15", ShiftText.option(ShiftDay("d", "N1"), TYPES + NIGHT))
+        assertEquals(ShiftKind.Night, shiftKind("N1"))
         assertEquals("Schule", ShiftText.tag(ShiftDay("d", "hq"), TYPES))
         assertEquals("Urlaub", ShiftText.tag(ShiftDay("d", "u"), TYPES))
         assertEquals("frei", ShiftText.tag(ShiftDay("d", "fa"), TYPES))
